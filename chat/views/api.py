@@ -14,6 +14,7 @@ from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
+from django.views.decorators.http import require_POST
 from chat.models import Group, Message, GroupMember, Channel, ChannelMember
 from chat.utils import (
     create_notification, normalize_conversation_name, parse_mentions, rate_limit,
@@ -581,6 +582,7 @@ def api_channel_post(request, channel_id):
 
 
 @login_required
+@require_POST
 @rate_limit('api_poll', limit=180, period=60)
 def api_poll(request):
     """Получение новых сообщений (созданных после курсора `after`) — для автообновления.

@@ -5,5 +5,6 @@
 """
 
 from users.ratelimit import html_429, json_429, rate_limit  # noqa: F401
+from users.ratelimit import peek, hit, clear  # noqa: F401
 
-__all__ = ['rate_limit', 'json_429', 'html_429']
+__all__ = ['rate_limit', 'json_429', 'html_429', 'peek', 'hit', 'clear']

@@ -14,7 +14,21 @@ from functools import wraps
 from django.core.cache import cache
 from django.http import HttpResponse, JsonResponse
 
-from users.utils import get_client_ip
+try:
+    from users.utils import get_client_ip
+except ImportError:
+    # Fallback для случаев, когда users.utils еще не импортирован
+    from django.core.cache import cache
+    from django.http import HttpResponse, JsonResponse
+    from django.utils.deprecation import MiddlewareMixin
+
+    def get_client_ip(request):
+        x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
+        if x_forwarded_for:
+            ip = x_forwarded_for.split(',')[0]
+        else:
+            ip = request.META.get('REMOTE_ADDR')
+        return ip
 
 RATE_LIMIT_PREFIX = 'ratelimit'
 

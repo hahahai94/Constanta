@@ -45,6 +45,20 @@ class User(AbstractUser):
                     kwargs['update_fields'] = set(update_fields) | {'nick'}
         super().save(*args, **kwargs)
 
+    def clean_nick(self):
+        """Ограничивает ник только ASCII буквами, цифрами и подчеркиванием.
+
+        Это предотвращает подделку участника через Unicode-логины,
+        так как ник и username теперь используются вместе для идентификации.
+        """
+        import re
+        if self.nick:
+            # Разрешаем только ASCII буквы, цифры и подчеркивание
+            if not re.match(r'^[A-Za-z0-9_]+$', self.nick):
+                from django.core.exceptions import ValidationError
+                raise ValidationError('Ник может содержать только латинские буквы, цифры и знак подчёркивания.')
+        return self.nick
+
     def __str__(self):
         return self.nick if self.nick else self.username
 
