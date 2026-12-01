@@ -267,6 +267,11 @@ def api_update_group(request, group_id):
     try:
         description = request.POST.get('description', '').strip()
 
+        # П-69: ограничение длины описания группы и канала (1000 символов)
+        max_description_length = getattr(settings, 'MAX_DESCRIPTION_LENGTH', 1000)
+        if len(description) > max_description_length:
+            raise ValidationError(f'Описание не может превышать {max_description_length} символов')
+
         group.name = name
         group.description = description
 
@@ -320,7 +325,16 @@ def api_add_member(request):
         if not membership or membership.role not in ['owner', 'admin']:
             return JsonResponse({'status': 'error', 'message': 'Нет прав'}, status=403)
 
-        user = get_object_or_404(User, username=username)
+        max_members = getattr(settings, 'MAX_GROUP_MEMBERS', 500)
+        if GroupMember.objects.filter(group=group).count() >= max_members:
+            return JsonResponse({'status': 'error', 'message': f'Лимит участников группы ({max_members})'}, status=400)
+
+        try:
+            user = User.objects.get(
+                username=username, is_active=True, banned_at__isnull=True
+            )
+        except User.DoesNotExist:
+            return JsonResponse({'status': 'error', 'message': 'Пользователь не найден или заблокирован'}, status=404)
 
         if GroupMember.objects.filter(group=group, user=user).exists():
             return JsonResponse({'status': 'error', 'message': 'Пользователь уже в группе'}, status=400)

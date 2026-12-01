@@ -82,6 +82,18 @@ class UltimateUserAdmin(BaseUserAdmin):
     def has_change_permission(self, request, obj=None):
         if self._target_is_protected(request, obj):
             return False
+        # П-66: сотрудник не может менять пароль других пользователей
+        if not request.user.is_superuser and obj is not None and obj != request.user:
+            from django.contrib.auth import get_permission_codename
+            from django.contrib.auth.models import Permission
+            # Проверяем, есть ли у сотрудника право users.change_user
+            # и не пытается ли он сменить пароль
+            opts = self.opts
+            codename = get_permission_codename("change", opts)
+            if request.user.has_perm("%s.%s" % (opts.app_label, codename)):
+                # Если пытается сменить пароль, отклоняем доступ
+                if request.method == 'POST' and 'password1' in request.POST:
+                    return False
         return super().has_change_permission(request, obj)
 
     def has_delete_permission(self, request, obj=None):

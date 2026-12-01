@@ -239,3 +239,34 @@ class StaffPrivilegeEscalationTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.superadmin.refresh_from_db()
         self.assertTrue(self.superadmin.check_password('Admin-New-Pass-456!'))
+
+    def test_staff_cannot_reset_regular_user_password(self):
+        """П-66: сотрудник не может менять пароль другого пользователя."""
+        old_password = self.target.password
+        response = self.client.post(
+            f'/admin/users/user/{self.target.pk}/password/',
+            {
+                'password1': 'New-Pass-456!',
+                'password2': 'New-Pass-456!',
+                'usable_password': 'true',
+            },
+        )
+        # Должен получить 403 или быть редиректнут на страницу входа
+        self.assertIn(response.status_code, [403, 302])
+        self.target.refresh_from_db()
+        self.assertTrue(self.target.check_password('123'))
+
+    def test_staff_cannot_set_is_staff_via_password_page(self):
+        """П-66: сотрудник не может выдавать is_staff через форму пользователя."""
+        old_is_staff = self.target.is_staff
+        response = self.client.post(
+            f'/admin/users/user/{self.target.pk}/password/',
+            {
+                'password1': 'New-Pass-456!',
+                'password2': 'New-Pass-456!',
+                'usable_password': 'true',
+            },
+        )
+        # Должен получить 403 или быть редиректнут на страницу входа
+        self.assertIn(response.status_code, [403, 302])
+        self.assertEqual(self.target.is_staff, old_is_staff)

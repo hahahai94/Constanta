@@ -14,8 +14,13 @@
         {% endif %}
         {% if msg.reply_to %}
         <div class="reply-quote" data-scroll-to="{{ msg.reply_to.id }}">
-            <span class="reply-quote-author">{{ msg.reply_to.sender.username|default:'Удалённый пользователь' }}</span>
-            <span class="reply-quote-text">{{ msg.reply_to.preview_text|default:"📎 Вложение" }}</span>
+            {% if msg.reply_to.is_deleted %}
+                <span class="reply-quote-author" style="color: #6c757d;">Сообщение удалено</span>
+                <span class="reply-quote-text">·</span>
+            {% else %}
+                <span class="reply-quote-author">{{ msg.reply_to.sender.username|default:'Удалённый пользователь' }}</span>
+                <span class="reply-quote-text">{{ msg.reply_to.preview_text|default:"📎 Вложение" }}</span>
+            {% endif %}
         </div>
         {% endif %}
         {% if msg.attachment_type == 'image' and msg.attachment %}
