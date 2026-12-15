@@ -1,8 +1,10 @@
 {% extends 'base.html' %}
 {% load static %}
 
+{% block title %}{{ group.name }} — Constanta{% endblock %}
+
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261215-2">
+<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261216-2">
 {% endblock %}
 
 {% block content %}
@@ -14,47 +16,43 @@
      data-update-group-url="{% url 'api_update_group' group.id %}"
      data-add-member-url="{% url 'api_add_member' %}">
     <div class="sidebar" id="chat-sidebar">
-        <div class="p-3 border-bottom">
-            <a href="{% url 'profile' %}" class="btn-grad grad-purple w-100 mb-2 rounded-pill" style="padding: 8px 15px; font-size: 14px;">
-                <i class="fa-solid fa-user me-2"></i>Профиль
+        <div class="group-nav">
+            <a href="{% url 'profile' %}" class="btn-grad grad-purple w-100 rounded-pill">
+                <i class="fa-solid fa-user"></i>Профиль
             </a>
-            <a href="{% url 'groups' %}" class="btn btn-outline-secondary w-100 rounded-pill" style="padding: 8px 15px; font-size: 14px;">
-                <i class="fa-solid fa-folder me-2"></i>Мои группы
+            <a href="{% url 'groups' %}" class="btn btn-outline-secondary w-100 rounded-pill">
+                <i class="fa-solid fa-folder"></i>Мои группы
             </a>
         </div>
 
-        <div class="p-4 text-center border-bottom">
-            <img src="{{ group.get_avatar_url }}"
-                 class="rounded-circle mb-3 shadow"
-                 style="width: 100px; height: 100px; object-fit: cover; border: 3px solid #667eea;">
-            <h5 class="fw-bold mb-1">{{ group.name }}</h5>
+        <div class="group-summary">
+            <img src="{{ group.get_avatar_url }}" class="group-avatar mb-3" alt="">
+            <h5>{{ group.name }}</h5>
             <small class="text-muted">{{ members|length }} участников</small>
             {% if group.description %}
-                <p class="text-muted small mt-2 mb-0">{{ group.description }}</p>
+                <p class="text-muted mt-2 mb-0">{{ group.description }}</p>
             {% endif %}
         </div>
 
-        <div class="flex-grow-1 overflow-auto">
-            <div class="p-3">
-                <small class="text-muted fw-bold text-uppercase" style="font-size: 0.75rem;">Участники</small>
-            </div>
+        <div class="sidebar-scroll">
+            <div class="participants-caption">Участники</div>
             {% for member in members %}
             <div class="participant-item d-flex align-items-center p-3">
                 <img src="{{ member.user.get_avatar_url }}"
-                     class="rounded-circle me-3" style="width: 40px; height: 40px; object-fit: cover;">
-                <div class="flex-grow-1">
-                    <div class="fw-bold mb-1">{{ member.user.username }}</div>
+                     class="rounded-circle me-3 chat-avatar" alt="">
+                <div class="flex-grow-1 min-width-0">
+                    <div class="fw-bold mb-1 text-truncate">{{ member.user.username }}</div>
                     {% if member.user == group.owner %}
-                        <span class="badge bg-warning text-dark"><i class="fa-solid fa-crown me-1"></i>Владелец</span>
+                        <span class="badge badge-gold"><i class="fa-solid fa-crown"></i>Владелец</span>
                     {% elif member.role == 'admin' %}
-                        <span class="badge" style="background: #667eea; color: white;"><i class="fa-solid fa-star me-1"></i>Админ</span>
+                        <span class="badge badge-accent"><i class="fa-solid fa-star"></i>Админ</span>
                     {% else %}
-                        <span class="badge bg-secondary">Участник</span>
+                        <span class="badge badge-soft">Участник</span>
                     {% endif %}
                 </div>
                 {% if is_owner and member.user != request.user %}
                 <div class="dropdown">
-                    <button class="btn btn-sm btn-light rounded-circle" data-bs-toggle="dropdown" style="width: 32px; height: 32px;">
+                    <button class="btn-icon" data-bs-toggle="dropdown" aria-label="Действия с участником">
                         <i class="fa-solid fa-ellipsis-vertical"></i>
                     </button>
                     <ul class="dropdown-menu dropdown-menu-end shadow">
@@ -70,12 +68,12 @@
         </div>
 
         {% if is_owner %}
-        <div class="p-3 border-top bg-light">
-            <button class="btn btn-outline-primary btn-sm w-100 mb-2 rounded-pill" data-bs-toggle="modal" data-bs-target="#addModal" style="padding: 8px 15px; font-size: 14px;">
-                <i class="fa-solid fa-user-plus me-2"></i>Добавить участника
+        <div class="sidebar-footer">
+            <button class="btn btn-primary btn-sm w-100 rounded-pill" data-bs-toggle="modal" data-bs-target="#addModal">
+                <i class="fa-solid fa-user-plus me-1"></i>Добавить участника
             </button>
-            <button class="btn btn-outline-secondary btn-sm w-100 rounded-pill" data-bs-toggle="modal" data-bs-target="#settingsModal" style="padding: 8px 15px; font-size: 14px;">
-                <i class="fa-solid fa-gear me-2"></i>Настройки группы
+            <button class="btn btn-outline-secondary btn-sm w-100 rounded-pill" data-bs-toggle="modal" data-bs-target="#settingsModal">
+                <i class="fa-solid fa-gear me-1"></i>Настройки группы
             </button>
         </div>
         {% endif %}
@@ -85,61 +83,60 @@
     <div class="sidebar-overlay" id="sidebar-overlay"></div>
 
     <div class="chat-main">
-        <div class="bg-white border-bottom p-3 d-flex align-items-center shadow-sm">
-            <button type="button" class="mobile-menu-btn me-2" id="mobile-menu-btn"
+        <div class="chat-header">
+            <button type="button" class="mobile-menu-btn me-1" id="mobile-menu-btn"
                     aria-label="О группе" aria-controls="chat-sidebar" aria-expanded="false"><i class="fa-solid fa-bars"></i></button>
-            <img src="{{ group.get_avatar_url }}"
-                 class="rounded-circle me-3 shadow-sm" style="width: 45px; height: 45px; object-fit: cover;">
-            <div>
-                <h6 class="mb-0 fw-bold">{{ group.name }}</h6>
-                <small class="text-muted">{{ members|length }} участников • Групповой чат</small>
+            <img src="{{ group.get_avatar_url }}" class="chat-header-avatar" alt="">
+            <div class="min-width-0">
+                <h6 class="text-truncate">{{ group.name }}</h6>
+                <div class="chat-header-sub">{{ members|length }} участников • Групповой чат</div>
             </div>
         </div>
 
         <!-- Панель ответа -->
         <div id="reply-panel" class="reply-panel">
             <div class="reply-panel-header">
-                <div>
+                <div class="min-width-0">
                     <span class="reply-panel-author" id="reply-author"></span>
                     <span class="reply-panel-text" id="reply-text"></span>
                 </div>
-                <button type="button" class="btn-close" data-cancel-reply></button>
+                <button type="button" class="btn-close" data-cancel-reply aria-label="Отменить ответ"></button>
             </div>
         </div>
 
-        <div class="flex-grow-1 overflow-auto p-4" id="messages-container" style="background: #f5f7fa;">
+        <div class="messages-area" id="messages-container">
             {% if has_earlier %}
             <div class="text-center mb-3" id="load-earlier-container">
-                <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill"
-                        id="load-earlier-btn" data-url="{{ earlier_url }}">Загрузить ещё</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3"
+                        id="load-earlier-btn" data-url="{{ earlier_url }}"><i class="fa-solid fa-clock-rotate-left me-1"></i>Загрузить ещё</button>
             </div>
             {% endif %}
             {% include 'parts/group_message_list.html' %}
         </div>
 
-        <div class="bg-white border-top p-3 position-relative">
+        <div class="chat-composer">
             <div id="file-tag-container"></div>
 
-            <form id="chat-form" method="POST" action="{% url 'api_send' %}" class="d-flex gap-2 align-items-center" enctype="multipart/form-data">
+            <form id="chat-form" method="POST" action="{% url 'api_send' %}" class="composer-form" enctype="multipart/form-data">
                 {% csrf_token %}
                 <input type="hidden" name="group_id" value="{{ group.id }}">
                 <input type="hidden" name="reply_to_id" id="reply-to-id" value="">
 
-                <button type="button" class="btn btn-light rounded-circle" style="width: 40px; height: 40px; flex-shrink: 0;"
-                        id="emoji-btn" title="Эмодзи"><i class="fa-regular fa-face-smile"></i></button>
+                <button type="button" class="composer-btn"
+                        id="emoji-btn" title="Эмодзи" aria-label="Эмодзи"><i class="fa-regular fa-face-smile"></i></button>
 
-                <input type="text" name="content" id="message-input" class="form-control rounded-pill px-4"
-                       placeholder="Написать сообщение..." style="background: #f0f2f5; border: none;">
+                <input type="text" name="content" id="message-input" class="composer-input"
+                       placeholder="Написать сообщение..." autocomplete="off">
 
-                <label for="file-upload" class="btn btn-light rounded-circle mb-0"
-                       style="width: 40px; height: 40px; flex-shrink: 0; cursor: pointer;" title="Прикрепить файл">
+                <label for="file-upload" class="composer-btn"
+                       title="Прикрепить файл" aria-label="Прикрепить файл">
                     <i class="fa-solid fa-paperclip"></i>
                 </label>
                 <input type="file" id="file-upload" class="d-none" name="attachment"
                        accept="image/*,audio/*,.pdf,.doc,.docx,.txt,.zip,.rar,.7z">
 
-                <button type="submit" class="btn btn-primary rounded-circle"
-                        style="width: 45px; height: 45px; flex-shrink: 0;" id="send-btn">
+                <button type="submit" class="composer-send"
+                        id="send-btn" title="Отправить" aria-label="Отправить">
                     <i class="fa-solid fa-paper-plane"></i>
                 </button>
             </form>
@@ -151,23 +148,23 @@
 
 <div class="modal fade" id="settingsModal" tabindex="-1">
     <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content border-0 shadow">
-            <div class="modal-header modal-header-gradient border-0">
+        <div class="modal-content">
+            <div class="modal-header modal-header-gradient">
                 <h5 class="modal-title mb-0"><i class="fa-solid fa-gear me-2"></i>Настройки группы</h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Закрыть"></button>
             </div>
             <div class="modal-body p-4">
                 <div class="text-center mb-4">
                     <div class="avatar-upload-wrapper">
                         <img src="{{ group.get_avatar_url }}"
                              id="modal-avatar-preview"
-                             class="rounded-circle" style="width: 120px; height: 120px; object-fit: cover; border: 3px solid #667eea;">
+                             class="rounded-circle" alt="">
                         <label for="avatar-upload" class="avatar-upload-overlay" title="Изменить аватарку">
                             <i class="fa-solid fa-camera"></i>
                         </label>
                         <input type="file" id="avatar-upload" class="d-none" accept="image/*">
                     </div>
-                    <small class="text-muted d-block mt-2">Нажмите на камеру, чтобы изменить аватарку</small>
+                    <small class="text-muted d-block mt-3">Нажмите на камеру, чтобы изменить аватарку</small>
                     {% if group.avatar %}
                     <div class="form-check d-inline-block mt-2">
                         <input class="form-check-input" type="checkbox" id="remove-group-avatar">
@@ -178,18 +175,18 @@
                     {% endif %}
                 </div>
                 <div class="mb-3">
-                    <label class="form-label fw-bold">Название группы</label>
+                    <label class="form-label fw-bold" for="group-name-input">Название группы</label>
                     <input type="text" id="group-name-input" class="form-control" value="{{ group.name }}" required>
                 </div>
                 <div class="mb-3">
-                    <label class="form-label fw-bold">Описание</label>
+                    <label class="form-label fw-bold" for="group-desc-input">Описание</label>
                     <textarea id="group-desc-input" class="form-control" rows="3" placeholder="Опишите вашу группу...">{{ group.description|default:"" }}</textarea>
                 </div>
             </div>
             <div class="modal-footer border-0">
                 <button type="button" class="btn btn-outline-secondary rounded-pill px-4" data-bs-dismiss="modal">Отмена</button>
                 <button type="button" class="btn btn-primary rounded-pill px-4" data-save-group>
-                    <i class="fa-solid fa-check me-2"></i>Сохранить
+                    <i class="fa-solid fa-check me-1"></i>Сохранить
                 </button>
             </div>
         </div>
@@ -198,19 +195,19 @@
 
 <div class="modal fade" id="addModal" tabindex="-1">
     <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content border-0 shadow">
-            <div class="modal-header modal-header-gradient border-0">
+        <div class="modal-content">
+            <div class="modal-header modal-header-gradient">
                 <h5 class="modal-title mb-0"><i class="fa-solid fa-user-plus me-2"></i>Добавить участника</h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Закрыть"></button>
             </div>
             <div class="modal-body p-4">
                 <div class="mb-3">
                     <label class="form-label fw-bold" for="add-member-select">Выберите пользователя</label>
                     {{ add_member_form.user }}
-                    <small class="text-muted">В списке только пользователи, которых ещё нет в группе</small>
+                    <small class="text-muted d-block mt-2">В списке только пользователи, которых ещё нет в группе</small>
                 </div>
                 <button type="button" class="btn btn-primary w-100 rounded-pill" id="add-member-btn">
-                    <i class="fa-solid fa-user-plus me-2"></i>Добавить в группу
+                    <i class="fa-solid fa-user-plus me-1"></i>Добавить в группу
                 </button>
             </div>
         </div>
@@ -220,6 +217,6 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{% static 'js/chat-history.js' %}?v=20261215"></script>
-<script src="{% static 'js/chat-group.js' %}?v=20261215-3"></script>
+<script src="{% static 'js/chat-history.js' %}?v=20261216"></script>
+<script src="{% static 'js/chat-group.js' %}?v=20261216-2"></script>
 {% endblock %}

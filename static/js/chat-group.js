@@ -121,11 +121,12 @@ window.cancelReply = function() {
 window.scrollToMessage = function(msgId) {
     const element = document.querySelector(`[data-message-id="${msgId}"]`);
     if (element) {
+        const bubble = element.querySelector('.message-bubble') || element;
         element.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        element.style.background = 'rgba(102, 126, 234, 0.2)';
-        setTimeout(() => {
-            element.style.background = '';
-        }, 2000);
+        bubble.classList.remove('message-flash');
+        void bubble.offsetWidth;
+        bubble.classList.add('message-flash');
+        setTimeout(() => { bubble.classList.remove('message-flash'); }, 2100);
     }
 };
 

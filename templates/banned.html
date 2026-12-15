@@ -1,19 +1,11 @@
 {% extends 'base.html' %}
 
-{% block extra_css %}
-<style>
-    body {
-        background: #667eea;
-    }
-    .card {
-        box-shadow: 0 10px 40px rgba(0,0,0,0.3);
-    }
-</style>
-{% endblock %}
+{% block title %}Аккаунт заблокирован — Constanta{% endblock %}
+
 {% block content %}
-<div class="container d-flex justify-content-center align-items-center h-100">
-    <div class="card border-danger" style="max-width: 500px; width: 100%;">
-        <div class="card-header bg-danger text-white text-center">
+<div class="container ban-page d-flex justify-content-center align-items-center">
+    <div class="card-modern banned-card p-0">
+        <div class="card-header text-center">
             <h3><i class="fa-solid fa-ban me-2"></i>Аккаунт заблокирован</h3>
         </div>
         <div class="card-body text-center">
@@ -22,13 +14,12 @@
                 {# Вариант 1: Картинка из папки static #}
                 <img src="/static/ban_icon.png"
                      alt="Ban Icon"
-                     style="width: 120px; height: 120px; object-fit: contain;"
+                     class="ban-image"
                      data-hide-on-error data-fallback="#fallback-icon">
 
                 {# Вариант 2: Запасная иконка (если нет файла) #}
-                <i id="fallback-icon" class="fa-solid fa-shield-halved text-danger"
-                   style="display: none; font-size: 100px;"></i>
-
+                <i id="fallback-icon" class="fa-solid fa-shield-halved text-danger ban-fallback"
+                   hidden></i>
             </div>
 
             <h4 class="text-danger mb-3">Ваш аккаунт был заблокирован</h4>
@@ -46,20 +37,18 @@
             </p>
             {% endif %}
 
-            <div class="card bg-light mb-3">
-                <div class="card-body">
-                    <p class="mb-2"><strong><i class="fa-solid fa-envelope me-1"></i>Напишите в Telegram для разблокировки:</strong></p>
-                    <a href="https://t.me/DedSec_FAN" class="btn btn-primary btn-lg" target="_blank" rel="noopener noreferrer">
-                        <i class="fa-brands fa-telegram me-2"></i>@DedSec_FAN
-                    </a>
-                    <p class="small text-muted mt-2">
-                        Нажмите на кнопку выше, чтобы открыть чат с администратором
-                    </p>
-                </div>
+            <div class="banned-contact mb-3">
+                <p class="mb-2"><strong><i class="fa-solid fa-envelope me-1"></i>Напишите в Telegram для разблокировки:</strong></p>
+                <a href="https://t.me/DedSec_FAN" class="btn btn-primary btn-lg rounded-pill px-4" target="_blank" rel="noopener noreferrer">
+                    <i class="fa-brands fa-telegram me-2"></i>@DedSec_FAN
+                </a>
+                <p class="small text-muted mt-2 mb-0">
+                    Нажмите на кнопку выше, чтобы открыть чат с администратором
+                </p>
             </div>
 
             <div class="mt-4">
-                <a href="{% url 'auth' %}" class="btn btn-secondary"><i class="fa-solid fa-arrow-left me-2"></i>Вернуться ко входу</a>
+                <a href="{% url 'auth' %}" class="btn btn-secondary rounded-pill px-4"><i class="fa-solid fa-arrow-left me-2"></i>Вернуться ко входу</a>
             </div>
         </div>
         <div class="card-footer text-muted text-center small">

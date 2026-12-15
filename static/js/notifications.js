@@ -48,11 +48,11 @@
 
         const toast = document.createElement('a');
         toast.href = isSafeLocalUrl(event.url) ? event.url : '/notifications/';
-        toast.className = 'toast show text-decoration-none text-dark mb-2 shadow';
+        toast.className = 'toast show notification-toast text-decoration-none mb-2';
         toast.setAttribute('role', 'alert');
 
         const countBadge = event.unread_count > 1
-            ? `<span class="badge bg-primary rounded-pill ms-1">${escapeHtml(event.unread_count)}</span>`
+            ? `<span class="badge badge-accent rounded-pill ms-1">${escapeHtml(event.unread_count)}</span>`
             : '';
 
         const iconClass = (typeof event.icon === 'string' && /^fa-[a-z0-9-]+$/.test(event.icon))

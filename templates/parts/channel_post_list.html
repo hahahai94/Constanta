@@ -5,24 +5,23 @@
         <strong>{{ post.sender.username }}</strong> &bull; {{ post.created_at|date:"d.m.Y H:i" }}
     </div>
     {% if post.reply_to %}
-    <div class="reply-preview p-2 rounded mb-2" style="background:#f8f9fa;font-size:0.9rem;border-left:3px solid #667eea">
+    <div class="reply-preview mb-2">
         <small>Ответ на <strong>{{ post.reply_to.sender.username }}</strong>: {{ post.reply_to.content|truncatewords:10 }}</small>
     </div>
     {% endif %}
-    <div>{{ post.content|render_mentions|linebreaksbr }}</div>
+    <div class="post-content">{{ post.content|render_mentions|linebreaksbr }}</div>
     {% if post.attachment %}
     <div class="mt-2">
         {% if post.attachment_type == 'image' %}
             <img src="{% url 'download_attachment' post.id %}?inline=1"
-                 class="img-fluid rounded chat-image"
-                 style="max-height:400px"
+                 class="img-fluid rounded chat-image post-image"
                  alt="Изображение"
                  loading="lazy"
                  data-image-viewer="{% url 'download_attachment' post.id %}?inline=1"
                  data-image-download="{% url 'download_attachment' post.id %}"
                  data-image-name="{{ post.attachment_original_name|default:'image' }}">
         {% else %}
-            <a href="{% url 'download_attachment' post.id %}" class="btn btn-sm btn-outline-info">{{ post.get_attachment_name }}</a>
+            <a href="{% url 'download_attachment' post.id %}" class="btn btn-sm btn-outline-info rounded-pill"><i class="fa-solid fa-paperclip me-1"></i>{{ post.get_attachment_name }}</a>
         {% endif %}
     </div>
     {% endif %}

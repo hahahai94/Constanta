@@ -2,20 +2,12 @@
 <div class="d-flex {% if msg.sender == request.user %}justify-content-end{% endif %} mb-3" data-message-id="{{ msg.id }}" data-cursor="{{ msg.created_at|date:'c' }}">
     <div class="message-bubble {% if msg.sender == request.user %}message-own{% else %}message-other{% endif %} {{ user.id|mention_class:msg.mentions }}">
         {% if show_sender and msg.sender != request.user %}
-        <div class="fw-bold small mb-1" style="opacity: 0.85;">{{ msg.sender.get_display_name }}</div>
-        {% endif %}
-        <button type="button" class="reply-btn"
-                data-reply-id="{{ msg.id }}"
-                data-reply-author="{{ msg.sender.username }}"
-                data-reply-text="{{ msg.preview_text|default:'Вложение' }}"><i class="fa-solid fa-reply"></i></button>
-        {% if msg.sender == request.user %}
-        <button type="button" class="delete-btn"
-                data-delete-id="{{ msg.id }}" title="Удалить сообщение"><i class="fa-solid fa-trash"></i></button>
+        <div class="message-sender">{{ msg.sender.get_display_name }}</div>
         {% endif %}
         {% if msg.reply_to %}
         <div class="reply-quote" data-scroll-to="{{ msg.reply_to.id }}">
             {% if msg.reply_to.is_deleted %}
-                <span class="reply-quote-author" style="color: #6c757d;">Сообщение удалено</span>
+                <span class="reply-quote-author reply-quote-deleted">Сообщение удалено</span>
                 <span class="reply-quote-text">·</span>
             {% else %}
                 <span class="reply-quote-author">{{ msg.reply_to.sender.username|default:'Удалённый пользователь' }}</span>
@@ -25,8 +17,7 @@
         {% endif %}
         {% if msg.attachment_type == 'image' and msg.attachment %}
             <img src="{% url 'download_attachment' msg.id %}?inline=1"
-                 class="img-fluid rounded mb-2 chat-image"
-                 style="max-height: 250px; max-width: 100%;"
+                 class="img-fluid rounded mb-2 chat-image message-image"
                  alt="Изображение"
                  loading="lazy"
                  data-image-viewer="{% url 'download_attachment' msg.id %}?inline=1"
@@ -34,21 +25,32 @@
                  data-image-name="{{ msg.attachment_original_name|default:'image' }}">
         {% endif %}
         {% if msg.attachment_type == 'file' and msg.attachment %}
-            <a href="{% url 'download_attachment' msg.id %}" class="text-decoration-none d-block mb-2 p-2 rounded"
-               style="background: rgba(0,0,0,0.1); color: inherit;">
+            <a href="{% url 'download_attachment' msg.id %}" class="message-file">
                 <i class="fa-solid fa-file me-1"></i>
                 {{ msg.attachment_original_name|default:"Файл" }}
-                {% if msg.attachment_size %}<small class="d-block opacity-75">{{ msg.attachment_size|filesizeformat }}</small>{% endif %}
+                {% if msg.attachment_size %}<small>{{ msg.attachment_size|filesizeformat }}</small>{% endif %}
             </a>
         {% endif %}
         {% if msg.attachment_type == 'voice' and msg.attachment %}
             <audio controls class="w-100 mb-2"><source src="{% url 'download_attachment' msg.id %}?inline=1"></audio>
         {% endif %}
         {% if msg.content %}
-            <p class="mb-1" style="white-space: pre-wrap;">{% if user.id|in_mentions:msg.mentions %}<span class="mention-badge" title="Вас упомянули"><i class="fa-solid fa-bell"></i></span> {% endif %}{{ msg.content|render_mentions|linebreaksbr }}</p>
+            <p class="mb-1 message-text">{% if user.id|in_mentions:msg.mentions %}<span class="mention-badge" title="Вас упомянули"><i class="fa-solid fa-bell"></i></span> {% endif %}{{ msg.content|render_mentions|linebreaksbr }}</p>
         {% endif %}
-        <small style="font-size: 0.75rem; opacity: 0.7; display: block; text-align: right; margin-top: 5px;">
-            {{ msg.created_at|date:"H:i" }}
-        </small>
+        <div class="message-footer">
+            <span class="message-time">{{ msg.created_at|date:"H:i" }}</span>
+            <span class="message-actions">
+                <button type="button" class="reply-btn"
+                        data-reply-id="{{ msg.id }}"
+                        data-reply-author="{{ msg.sender.username }}"
+                        data-reply-text="{{ msg.preview_text|default:'Вложение' }}"
+                        title="Ответить" aria-label="Ответить"><i class="fa-solid fa-reply"></i></button>
+                {% if msg.sender == request.user %}
+                <button type="button" class="delete-btn"
+                        data-delete-id="{{ msg.id }}" title="Удалить сообщение"
+                        aria-label="Удалить сообщение"><i class="fa-solid fa-trash"></i></button>
+                {% endif %}
+            </span>
+        </div>
     </div>
 </div>

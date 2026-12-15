@@ -1,11 +1,11 @@
 {% for msg in messages %}
     {% include 'parts/message_item.html' with show_sender=False %}
 {% empty %}
-<div class="d-flex align-items-center justify-content-center h-100 text-muted">
-    <div class="text-center">
-        <i class="fa-regular fa-comment-dots" style="font-size: 4rem; opacity: 0.3;"></i>
-        <p class="mt-3 fs-5">Нет сообщений</p>
-        <small>Напишите первое сообщение!</small>
+<div class="d-flex align-items-center justify-content-center h-100">
+    <div class="empty-state">
+        <i class="fa-regular fa-comment-dots"></i>
+        <p class="fs-5 fw-semibold mb-1">Нет сообщений</p>
+        <small class="text-muted">Напишите первое сообщение!</small>
     </div>
 </div>
 {% endfor %}

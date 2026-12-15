@@ -1,87 +1,121 @@
 {% extends 'base.html' %}
 {% load static %}
 
+{% block title %}{% if type == 'reg' %}Регистрация{% else %}Вход{% endif %} — Constanta{% endblock %}
+
 {% block content %}
-<div class="container py-5">
-    <div class="row justify-content-center">
-        <div class="col-md-5 col-lg-4">
-            <div class="card shadow-lg border-0 rounded-4">
-                <div class="card-body p-4 p-md-5">
+<div class="auth-page">
+    <div class="auth-shell">
+        <aside class="auth-aside">
+            <a class="auth-brand" href="{% url 'main' %}">
+                <span class="brand-mark"><i class="fa-solid fa-comment-dots"></i></span>
+                <span>Constanta</span>
+            </a>
+            <h1>{% if type == 'reg' %}Присоединяйтесь к Constanta{% else %}С возвращением!{% endif %}</h1>
+            <p class="auth-lead">
+                {% if type == 'reg' %}Создайте аккаунт и общайтесь без лишнего шума — личные чаты, группы, каналы и задачи в одном месте.{% else %}Войдите, чтобы продолжить общение, проверять задачи и следить за любимыми каналами.{% endif %}
+            </p>
+            <ul class="auth-features">
+                <li>
+                    <span class="auth-feature-icon"><i class="fa-solid fa-comments"></i></span>
+                    <div>
+                        <strong>Личные и групповые чаты</strong>
+                        <small>Сообщения, файлы, голосовые и ответы на цитаты</small>
+                    </div>
+                </li>
+                <li>
+                    <span class="auth-feature-icon"><i class="fa-solid fa-bullhorn"></i></span>
+                    <div>
+                        <strong>Каналы</strong>
+                        <small>Публичные и приватные — с приглашениями по ссылке</small>
+                    </div>
+                </li>
+                <li>
+                    <span class="auth-feature-icon"><i class="fa-solid fa-list-check"></i></span>
+                    <div>
+                        <strong>Списки задач</strong>
+                        <small>Планируйте дела прямо в мессенджере</small>
+                    </div>
+                </li>
+            </ul>
+        </aside>
 
-                    <!-- Заголовок -->
-                    <h3 class="text-center mb-4 fw-bold">
-                        {% if type == 'reg' %}<i class="fa-solid fa-user-plus me-2"></i>Регистрация{% else %}<i class="fa-solid fa-right-to-bracket me-2"></i>Вход{% endif %}
-                    </h3>
-
-                    <!-- Сообщения об ошибках / успехе -->
-                    {% include 'parts/messages.html' %}
-
-                    <!-- Форма -->
-                    <form method="post" novalidate>
-                        {% csrf_token %}
-                        <input type="hidden" name="mode" value="{{ type }}">
-
-                        {% if type == 'reg' %}
-                            <!-- ПОЛЯ РЕГИСТРАЦИИ -->
-                            <div class="mb-3">
-                                <label class="form-label fw-semibold">Имя пользователя</label>
-                                <input type="text" name="username" class="form-control form-control-lg"
-                                       value="{{ form.username.value|default:'' }}" required
-                                       placeholder="Придумайте логин" minlength="3" maxlength="150">
-                                <small class="text-muted">3-150 символов, только буквы, цифры и @/./+/-/_</small>
-                            </div>
-
-                            <div class="mb-3">
-                                <label class="form-label fw-semibold">Пароль</label>
-                                <input type="password" name="password1" class="form-control form-control-lg"
-                                       required placeholder="Минимум 8 символов" minlength="8">
-                                <small class="text-muted">Не используйте простые пароли</small>
-                            </div>
-
-                            <div class="mb-4">
-                                <label class="form-label fw-semibold">Подтвердите пароль</label>
-                                <input type="password" name="password2" class="form-control form-control-lg"
-                                       required placeholder="Повторите пароль">
-                            </div>
-
-                            <button type="submit" name="register" class="btn btn-primary btn-lg w-100 mb-3">
-                                Зарегистрироваться
-                            </button>
-
-                            <div class="text-center">
-                                <span class="text-muted">Уже есть аккаунт?</span>
-                                <a href="{% url 'auth' %}?mode=login" class="fw-semibold text-decoration-none">Войти</a>
-                            </div>
-
-                        {% else %}
-                            <!-- ПОЛЯ ВХОДА -->
-                            <div class="mb-3">
-                                <label class="form-label fw-semibold">Имя пользователя</label>
-                                <input type="text" name="username" class="form-control form-control-lg"
-                                       value="{{ form.username.value|default:'' }}" required
-                                       placeholder="Введите ваш логин">
-                            </div>
-
-                            <div class="mb-4">
-                                <label class="form-label fw-semibold">Пароль</label>
-                                <input type="password" name="password" class="form-control form-control-lg"
-                                       required placeholder="Введите ваш пароль">
-                            </div>
-
-                            <button type="submit" class="btn btn-primary btn-lg w-100 mb-3">
-                                Войти
-                            </button>
-
-                            <div class="text-center">
-                                <span class="text-muted">Нет аккаунта?</span>
-                                <a href="{% url 'auth' %}?mode=reg" class="fw-semibold text-decoration-none">Зарегистрироваться</a>
-                            </div>
-                        {% endif %}
-                    </form>
-
-                </div>
+        <section class="auth-card">
+            <div class="auth-card-head">
+                <h3>
+                    {% if type == 'reg' %}<i class="fa-solid fa-user-plus me-2"></i>Регистрация{% else %}<i class="fa-solid fa-right-to-bracket me-2"></i>Вход{% endif %}
+                </h3>
+                <p class="text-muted">
+                    {% if type == 'reg' %}Заполните форму — это займёт меньше минуты{% else %}Введите логин и пароль от аккаунта{% endif %}
+                </p>
             </div>
-        </div>
+
+            <!-- Сообщения об ошибках / успехе -->
+            {% include 'parts/messages.html' %}
+
+            <!-- Форма -->
+            <form method="post" novalidate>
+                {% csrf_token %}
+                <input type="hidden" name="mode" value="{{ type }}">
+
+                {% if type == 'reg' %}
+                    <!-- ПОЛЯ РЕГИСТРАЦИИ -->
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Имя пользователя</label>
+                        <input type="text" name="username" class="form-control form-control-lg"
+                               value="{{ form.username.value|default:'' }}" required
+                               placeholder="Придумайте логин" minlength="3" maxlength="150">
+                        <small class="text-muted">3-150 символов, только буквы, цифры и @/./+/-/_</small>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Пароль</label>
+                        <input type="password" name="password1" class="form-control form-control-lg"
+                               required placeholder="Минимум 8 символов" minlength="8">
+                        <small class="text-muted">Не используйте простые пароли</small>
+                    </div>
+
+                    <div class="mb-4">
+                        <label class="form-label fw-semibold">Подтвердите пароль</label>
+                        <input type="password" name="password2" class="form-control form-control-lg"
+                               required placeholder="Повторите пароль">
+                    </div>
+
+                    <button type="submit" name="register" class="btn btn-primary btn-lg w-100 auth-submit">
+                        Зарегистрироваться
+                    </button>
+
+                    <div class="auth-switch">
+                        Уже есть аккаунт?
+                        <a href="{% url 'auth' %}?mode=login">Войти</a>
+                    </div>
+
+                {% else %}
+                    <!-- ПОЛЯ ВХОДА -->
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Имя пользователя</label>
+                        <input type="text" name="username" class="form-control form-control-lg"
+                               value="{{ form.username.value|default:'' }}" required
+                               placeholder="Введите ваш логин">
+                    </div>
+
+                    <div class="mb-4">
+                        <label class="form-label fw-semibold">Пароль</label>
+                        <input type="password" name="password" class="form-control form-control-lg"
+                               required placeholder="Введите ваш пароль">
+                    </div>
+
+                    <button type="submit" class="btn btn-primary btn-lg w-100 auth-submit">
+                        Войти
+                    </button>
+
+                    <div class="auth-switch">
+                        Нет аккаунта?
+                        <a href="{% url 'auth' %}?mode=reg">Зарегистрироваться</a>
+                    </div>
+                {% endif %}
+            </form>
+        </section>
     </div>
 </div>
 {% endblock %}

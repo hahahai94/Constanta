@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Приглашение в канал — Constanta{% endblock %}
 {% block content %}
 <div class="container py-5">
@@ -6,18 +7,17 @@
     <div class="col-md-7 col-lg-5">
       <div class="card-modern text-center">
         <img src="{{ channel.get_avatar_url }}" alt=""
-             class="rounded-circle mb-3"
-             style="width: 96px; height: 96px; object-fit: cover;">
+             class="avatar-96 mb-3">
         <h3 class="mb-2">{{ channel.name }}</h3>
         <p class="text-muted mb-3">{{ channel.description|default:'Без описания' }}</p>
-        <span class="badge {% if channel.is_private %}bg-secondary{% else %}bg-primary{% endif %} mb-4">
+        <span class="badge {% if channel.is_private %}badge-soft{% else %}badge-accent{% endif %} mb-4">
           {% if channel.is_private %}Приватный канал{% else %}Канал{% endif %}
         </span>
         <p>Вас приглашают подписаться на этот канал.</p>
-        <form method="post" action="">
+        <form method="post" action="" class="d-flex justify-content-center gap-2 flex-wrap">
           {% csrf_token %}
-          <button type="submit" class="btn btn-primary px-4">Подписаться</button>
-          <a href="{% url 'channel_list' %}" class="btn btn-outline-secondary px-4">Отмена</a>
+          <button type="submit" class="btn btn-primary px-4 rounded-pill">Подписаться</button>
+          <a href="{% url 'channel_list' %}" class="btn btn-outline-secondary px-4 rounded-pill">Отмена</a>
         </form>
       </div>
     </div>

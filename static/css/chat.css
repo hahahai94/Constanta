@@ -1,8 +1,5 @@
-/* Стили страниц чата (личного и группового).
- *
- * Раньше эти правила лежали в инлайновых <style> внутри index.html и
- * group_chat.html, причём большая часть дублировалась дословно. Теперь это
- * один файл, который подключают обе страницы.
+/* Стили, специфичные для страниц чата (личного и группового).
+ * Общие токены, каркас чата и пузыри сообщений — в style.css.
  */
 
 /* Страница чата не должна прокручиваться целиком — прокрутка живёт внутри
@@ -17,64 +14,37 @@ html, body {
     margin-bottom: 4.5rem;
 }
 
-/* ===== Область чата ===== */
-.chat-main {
-    flex: 1;
-    background: var(--chat-bg);
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-}
-
-.message-bubble { position: relative; }
-
-/* ===== Кнопка ответа ===== */
-.reply-btn {
-    position: absolute;
-    top: 8px;
-    right: 8px;
-    background: rgba(255, 255, 255, 0.2);
-    border: none;
-    border-radius: 50%;
-    width: 28px;
-    height: 28px;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    opacity: 0;
-    transition: opacity 0.2s;
-    font-size: 14px;
-    color: inherit;
-}
-
-.message-bubble:hover .reply-btn { opacity: 1; }
-.reply-btn:hover { background: rgba(255, 255, 255, 0.4); }
+/* Кнопки ответа и удаления описаны в style.css: они живут в .message-footer
+   рядом со временем сообщения и не перекрывают текст. */
 
 /* ===== Цитата в сообщении ===== */
 .reply-quote {
-    background: rgba(0, 0, 0, 0.05);
+    background: rgba(127, 127, 127, 0.12);
     border-left: 3px solid var(--accent);
     padding: 6px 10px;
     margin-bottom: 8px;
-    border-radius: 6px;
+    border-radius: 8px;
     cursor: pointer;
     font-size: 0.85rem;
+    transition: background-color 0.15s ease;
 }
 
+.reply-quote:hover { background: rgba(127, 127, 127, 0.2); }
+
 .message-own .reply-quote {
-    background: rgba(255, 255, 255, 0.15);
+    background: rgba(255, 255, 255, 0.16);
     border-left-color: rgba(255, 255, 255, 0.8);
 }
 
 .reply-quote-author {
-    font-weight: 600;
+    font-weight: 700;
     color: var(--accent);
     display: block;
     margin-bottom: 2px;
 }
 
-.message-own .reply-quote-author { color: rgba(255, 255, 255, 0.9); }
+.message-own .reply-quote-author { color: rgba(255, 255, 255, 0.92); }
+.reply-quote-deleted { color: var(--text-muted) !important; }
 
 .reply-quote-text {
     color: var(--text-muted);
@@ -85,13 +55,13 @@ html, body {
     max-width: 300px;
 }
 
-.message-own .reply-quote-text { color: rgba(255, 255, 255, 0.8); }
+.message-own .reply-quote-text { color: rgba(255, 255, 255, 0.82); }
 
 /* ===== Панель ответа над полем ввода ===== */
 .reply-panel {
-    background: var(--surface-hover);
+    background: var(--surface-2);
     border-bottom: 1px solid var(--border);
-    padding: 10px 15px;
+    padding: 10px 20px;
     display: none;
 }
 
@@ -101,20 +71,34 @@ html, body {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 5px;
+    gap: 12px;
+    margin-bottom: 3px;
 }
 
-.reply-panel-author { font-weight: 600; color: var(--accent); }
+.reply-panel-author { font-weight: 700; color: var(--accent); }
 
 .reply-panel-text {
     color: var(--text-muted);
-    font-size: 0.9rem;
+    font-size: 0.875rem;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
 /* ===== Плашка прикреплённого файла ===== */
+.file-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    background: var(--accent-soft);
+    color: var(--accent);
+    padding: 6px 12px;
+    border-radius: var(--radius-pill);
+    font-size: 0.85rem;
+    font-weight: 500;
+}
+
 .file-tag button {
     background: none;
     border: none;
@@ -123,12 +107,13 @@ html, body {
     margin-left: 6px;
     padding: 0;
     font-size: 1rem;
+    line-height: 1;
 }
 
 /* ===== Выбор эмодзи ===== */
 #emoji-picker {
     display: none;
-    grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(42px, 1fr));
     gap: 4px;
     padding: 12px;
     max-height: min(64vh, 560px);
@@ -137,49 +122,100 @@ html, body {
     bottom: calc(100% + 8px);
     left: 16px;
     width: min(640px, calc(100% - 32px));
-    background: var(--surface, #fff);
-    border: 1px solid var(--border, #e5e7eb);
-    border-radius: 14px;
-    box-shadow: 0 18px 44px rgba(15, 23, 42, 0.2);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    box-shadow: var(--shadow-lg);
     z-index: 1050;
 }
 
 #emoji-picker.active { display: grid; }
 
-/* ===== Участники группы ===== */
-.participant-item {
-    transition: all 0.2s;
-    border-bottom: 1px solid var(--border);
-}
-
-.participant-item:hover { background: var(--surface-hover); }
-
-/* ===== Загрузка аватара группы ===== */
-.avatar-upload-wrapper { position: relative; display: inline-block; }
-
-.avatar-upload-overlay {
-    position: absolute;
-    bottom: 5px;
-    right: 5px;
-    background: rgba(102, 126, 234, 0.95);
-    color: white;
-    width: 36px;
-    height: 36px;
-    border-radius: 50%;
+.emoji-btn {
     display: flex;
     align-items: center;
     justify-content: center;
+    aspect-ratio: 1 / 1;
+    min-width: 40px;
+    padding: 0;
+    font-size: 1.4rem;
+    line-height: 1;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
     cursor: pointer;
-    transition: all 0.2s;
-    border: 3px solid white;
+    transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+    font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
 }
 
-.avatar-upload-overlay:hover {
-    background: var(--accent-dark);
-    transform: scale(1.1);
+.emoji-btn:hover {
+    background: var(--accent-soft);
+    border-color: transparent;
+    transform: scale(1.08);
 }
 
-.modal-header-gradient {
-    background: var(--accent);
-    color: white;
+/* ===== Участники группы ===== */
+.participant-item {
+    transition: background-color 0.2s ease;
+    border-bottom: 1px solid var(--border);
+}
+
+.participant-item:last-child { border-bottom: none; }
+.participant-item:hover { background: var(--surface-2); }
+
+/* ===== Загрузка аватара группы ===== */
+.avatar-upload-wrapper {
+    position: relative;
+    display: inline-block;
+}
+
+.avatar-upload-wrapper img {
+    width: 120px;
+    height: 120px;
+    object-fit: cover;
+    border-radius: 50%;
+    border: 3px solid var(--surface);
+    box-shadow: 0 0 0 2px var(--accent-ring), var(--shadow-sm);
+    background: var(--surface-2);
+}
+
+/* ===== Упоминания ===== */
+.mention {
+    background: rgba(84, 89, 242, 0.14);
+    color: var(--accent-strong);
+    border-radius: 6px;
+    padding: 1px 5px;
+    font-weight: 600;
+}
+
+.message-own .mention {
+    background: rgba(255, 255, 255, 0.22);
+    color: #fff;
+}
+
+.message-bubble.mentioned {
+    box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.85), var(--shadow-xs);
+}
+
+.mention-badge {
+    font-size: 0.85rem;
+    margin-right: 2px;
+}
+
+/* На тач-устройствах нет наведения — кнопки сообщения видны постоянно. */
+@media (max-width: 768px) {
+    .message-bubble .reply-btn,
+    .message-bubble .delete-btn {
+        opacity: 0.7;
+    }
+}
+
+/* ===== Подсветка сообщения, к которому перешли по цитате ===== */
+.message-flash {
+    animation: messageFlash 2s ease-out;
+}
+
+@keyframes messageFlash {
+    0%, 35% { box-shadow: 0 0 0 3px var(--accent-ring), 0 8px 24px rgba(84, 89, 242, 0.26); }
+    100% { box-shadow: var(--shadow-xs); }
 }

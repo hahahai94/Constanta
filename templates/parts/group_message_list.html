@@ -1,9 +1,9 @@
 {% for msg in messages %}
     {% include 'parts/message_item.html' with show_sender=True %}
 {% empty %}
-<div class="text-center text-muted py-5">
-    <i class="fa-regular fa-comment-dots" style="font-size: 4rem; opacity: 0.3;"></i>
-    <p class="mt-3">Нет сообщений</p>
-    <small>Напишите первое сообщение!</small>
+<div class="empty-state">
+    <i class="fa-regular fa-comment-dots"></i>
+    <p class="fs-5 fw-semibold mb-1">Нет сообщений</p>
+    <small class="text-muted">Напишите первое сообщение!</small>
 </div>
 {% endfor %}
