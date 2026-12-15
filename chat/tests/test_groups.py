@@ -87,6 +87,17 @@ class GroupTests(TestCase):
         self.assertContains(response, 'js/chat-group.js')
         self.assertContains(response, 'data-group-id')
 
+    def test_add_member_dropdown_lists_only_non_members(self):
+        group = Group.objects.create(name='Dropdown', owner=self.owner)
+        GroupMember.objects.create(group=group, user=self.owner, role='owner')
+        response = self.client.get(reverse('group_chat', args=[group.id]))
+        self.assertContains(response, 'id="add-member-select"')
+        self.assertContains(response, 'value="worker"')
+
+        GroupMember.objects.create(group=group, user=self.member, role='member')
+        response = self.client.get(reverse('group_chat', args=[group.id]))
+        self.assertNotContains(response, 'value="worker"')
+
     def test_group_chat_denied(self):
         group = Group.objects.create(name='Private', owner=self.member)
         response = self.client.get(reverse('group_chat', args=[group.id]))

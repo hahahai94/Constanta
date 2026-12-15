@@ -7,10 +7,10 @@
         <button type="button" class="reply-btn"
                 data-reply-id="{{ msg.id }}"
                 data-reply-author="{{ msg.sender.username }}"
-                data-reply-text="{{ msg.preview_text|default:'📎 Вложение' }}">↩️</button>
+                data-reply-text="{{ msg.preview_text|default:'Вложение' }}"><i class="fa-solid fa-reply"></i></button>
         {% if msg.sender == request.user %}
         <button type="button" class="delete-btn"
-                data-delete-id="{{ msg.id }}" title="Удалить сообщение">🗑</button>
+                data-delete-id="{{ msg.id }}" title="Удалить сообщение"><i class="fa-solid fa-trash"></i></button>
         {% endif %}
         {% if msg.reply_to %}
         <div class="reply-quote" data-scroll-to="{{ msg.reply_to.id }}">
@@ -19,7 +19,7 @@
                 <span class="reply-quote-text">·</span>
             {% else %}
                 <span class="reply-quote-author">{{ msg.reply_to.sender.username|default:'Удалённый пользователь' }}</span>
-                <span class="reply-quote-text">{{ msg.reply_to.preview_text|default:"📎 Вложение" }}</span>
+                <span class="reply-quote-text">{{ msg.reply_to.preview_text|default:"Вложение" }}</span>
             {% endif %}
         </div>
         {% endif %}
@@ -36,7 +36,7 @@
         {% if msg.attachment_type == 'file' and msg.attachment %}
             <a href="{% url 'download_attachment' msg.id %}" class="text-decoration-none d-block mb-2 p-2 rounded"
                style="background: rgba(0,0,0,0.1); color: inherit;">
-                <i class="bi bi-file-earmark me-1"></i>
+                <i class="fa-solid fa-file me-1"></i>
                 {{ msg.attachment_original_name|default:"Файл" }}
                 {% if msg.attachment_size %}<small class="d-block opacity-75">{{ msg.attachment_size|filesizeformat }}</small>{% endif %}
             </a>
@@ -45,7 +45,7 @@
             <audio controls class="w-100 mb-2"><source src="{% url 'download_attachment' msg.id %}?inline=1"></audio>
         {% endif %}
         {% if msg.content %}
-            <p class="mb-1" style="white-space: pre-wrap;">{% if user.id|in_mentions:msg.mentions %}<span class="mention-badge" title="Вас упомянули">🔔</span> {% endif %}{{ msg.content|render_mentions|linebreaksbr }}</p>
+            <p class="mb-1" style="white-space: pre-wrap;">{% if user.id|in_mentions:msg.mentions %}<span class="mention-badge" title="Вас упомянули"><i class="fa-solid fa-bell"></i></span> {% endif %}{{ msg.content|render_mentions|linebreaksbr }}</p>
         {% endif %}
         <small style="font-size: 0.75rem; opacity: 0.7; display: block; text-align: right; margin-top: 5px;">
             {{ msg.created_at|date:"H:i" }}

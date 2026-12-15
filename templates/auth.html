@@ -10,18 +10,11 @@
 
                     <!-- Заголовок -->
                     <h3 class="text-center mb-4 fw-bold">
-                        {% if type == 'reg' %}🔐 Регистрация{% else %}🔑 Вход{% endif %}
+                        {% if type == 'reg' %}<i class="fa-solid fa-user-plus me-2"></i>Регистрация{% else %}<i class="fa-solid fa-right-to-bracket me-2"></i>Вход{% endif %}
                     </h3>
 
                     <!-- Сообщения об ошибках / успехе -->
-                    {% if messages %}
-                        {% for message in messages %}
-                        <div class="alert alert-{{ message.tags }} alert-dismissible fade show mb-3" role="alert">
-                            {{ message }}
-                            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                        </div>
-                        {% endfor %}
-                    {% endif %}
+                    {% include 'parts/messages.html' %}
 
                     <!-- Форма -->
                     <form method="post" novalidate>

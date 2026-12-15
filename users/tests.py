@@ -59,7 +59,7 @@ class UserModelTests(TestCase):
             user=self.user, notification_type='message',
             title='New message', message='Hello!'
         )
-        self.assertEqual(notification.get_icon(), '💬')
+        self.assertEqual(notification.get_icon(), 'fa-comment')
 
     def test_user_banned_by(self):
         admin_user = User.objects.create_superuser(username='admin2', password='admin123')

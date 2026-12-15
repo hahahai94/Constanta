@@ -80,7 +80,7 @@ def auth_view(request):
     if request.method == 'POST':
         if mode == 'reg' or 'register' in request.POST:
             if _register_limited(request):
-                messages.error(request, '❌ Слишком много попыток регистрации. Попробуйте позже.')
+                messages.error(request, 'Слишком много попыток регистрации. Попробуйте позже.')
                 return render(request, 'auth.html', {'form': RegistrationForm(), 'type': 'reg'})
 
             hit(_register_limit_key(request), REGISTER_IP_LIMIT, REGISTER_IP_PERIOD)
@@ -98,7 +98,7 @@ def auth_view(request):
             if _login_limited(request, username):
                 messages.error(
                     request,
-                    '❌ Слишком много попыток входа. Подождите и попробуйте снова.',
+                    'Слишком много попыток входа. Подождите и попробуйте снова.',
                 )
                 return render(request, 'auth.html',
                               {'form': AuthenticationForm(), 'type': 'login'})
@@ -118,14 +118,14 @@ def auth_view(request):
                     return redirect('main')
 
                 _record_login_failure(request, username)
-                messages.error(request, '❌ Неверный логин или пароль')
+                messages.error(request, 'Неверный логин или пароль')
             else:
                 _record_login_failure(request, username)
                 banned = _banned_user_with_valid_password(request)
                 if banned is not None:
                     messages.error(
                         request,
-                        f'🚫 Аккаунт заблокирован: {banned.ban_reason or "без указания причины"}',
+                        f'Аккаунт заблокирован: {banned.ban_reason or "без указания причины"}',
                     )
                 else:
                     for error in form_error_messages(form):

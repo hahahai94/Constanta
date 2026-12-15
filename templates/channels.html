@@ -3,8 +3,8 @@
 {% block content %}
 <div class="container py-4">
   <div class="d-flex justify-content-between align-items-center mb-4">
-    <h2>📢 Каналы</h2>
-    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#createChannelModal">➕ Создать канал</button>
+    <h2><i class="fa-solid fa-bullhorn me-2"></i>Каналы</h2>
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#createChannelModal"><i class="fa-solid fa-plus me-2"></i>Создать канал</button>
   </div>
 
   {% if memberships %}
@@ -45,7 +45,7 @@
   {% endif %}
 
   {% if discover_channels %}
-  <h3 class="mt-5 mb-3">🔍 Другие каналы</h3>
+  <h3 class="mt-5 mb-3"><i class="fa-solid fa-magnifying-glass me-2"></i>Другие каналы</h3>
   <div class="row g-4">
     {% for ch in discover_channels %}
     <div class="col-md-6 col-lg-4">
@@ -72,7 +72,7 @@
       <form method="post" action="{% url 'create_channel' %}">
         {% csrf_token %}
         <div class="modal-header border-0 pb-0">
-          <h5 class="modal-title">➕ Новый канал</h5>
+          <h5 class="modal-title"><i class="fa-solid fa-plus me-2"></i>Новый канал</h5>
           <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
         </div>
         <div class="modal-body">

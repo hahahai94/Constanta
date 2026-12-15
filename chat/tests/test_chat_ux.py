@@ -36,19 +36,19 @@ class MessagePreviewTextTests(TestCase):
     def test_image(self):
         message = self._message(
             attachment=image_upload('photo.png'), attachment_type='image')
-        self.assertEqual(message.preview_text, '📷 Фото')
+        self.assertEqual(message.preview_text, 'Фото')
 
     def test_voice(self):
         message = self._message(
             attachment=fake_upload('voice.ogg', b'OggSdata', 'audio/ogg'),
             attachment_type='voice')
-        self.assertEqual(message.preview_text, '🎤 Голосовое сообщение')
+        self.assertEqual(message.preview_text, 'Голосовое сообщение')
 
     def test_file_keeps_the_original_name(self):
         message = self._message(
             attachment=fake_upload('doc.pdf', b'%PDF-1.4', 'application/pdf'),
             attachment_type='file')
-        self.assertEqual(message.preview_text, '📎 doc.pdf')
+        self.assertEqual(message.preview_text, 'doc.pdf')
 
     def test_without_content_or_attachment(self):
         self.assertEqual(self._message(content='').preview_text, '')
@@ -100,7 +100,7 @@ class WholeConversationTests(TestCase):
             attachment=image_upload('photo.png'), attachment_type='image')
 
         response = self.client.get(reverse('main'), {'user_id': self.peer.id})
-        self.assertContains(response, '📷 Фото')
+        self.assertContains(response, 'Фото')
 
 
 class BoundedHistoryTests(TestCase):
@@ -259,7 +259,7 @@ class SendResponsePreviewTests(TestCase):
         })
         data = json.loads(response.content)
         self.assertEqual(data['status'], 'ok')
-        self.assertEqual(data['preview'], '📷 Фото')
+        self.assertEqual(data['preview'], 'Фото')
 
     def test_poll_returns_preview_and_peer_id(self):
         Message.objects.create(

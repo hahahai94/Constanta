@@ -27,7 +27,7 @@
 
         {% if user.is_authenticated and profile_user != user %}
         <a href="{% url 'main' %}?user_id={{ profile_user.id }}" class="btn btn-primary w-100 mt-3">
-          💬 Написать
+          <i class="fa-solid fa-comment me-2"></i>Написать
         </a>
         {% endif %}
       </div>

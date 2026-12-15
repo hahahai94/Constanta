@@ -9,6 +9,7 @@ from django.db.models import Count
 from django.http import JsonResponse
 from django.template.loader import render_to_string
 from django.views.decorators.http import require_POST
+from chat.forms import AddMemberForm
 from chat.models import Group, GroupMember, Message
 from chat.utils import html_429, normalize_conversation_name, rate_limit
 from chat.utils.history import (
@@ -82,6 +83,7 @@ def group_chat(request, group_id):
         'earlier_url': earlier_url,
         'is_owner': is_owner,
         'is_admin': is_admin,
+        'add_member_form': AddMemberForm(group=group) if is_owner else None,
         'active_conversation_key': f'group:{group.id}',
     })
 
@@ -94,10 +96,10 @@ def create_group(request):
         try:
             name = normalize_conversation_name(request.POST.get('name', ''))
         except ValidationError as exc:
-            messages.error(request, f'❌ {exc.messages[0]}')
+            messages.error(request, f'{exc.messages[0]}')
             return redirect('groups')
         if Group.objects.filter(owner=request.user).count() >= settings.MAX_GROUPS_PER_USER:
-            messages.error(request, f'❌ Лимит групп ({settings.MAX_GROUPS_PER_USER})')
+            messages.error(request, f'Лимит групп ({settings.MAX_GROUPS_PER_USER})')
             return redirect('groups')
         group = Group.objects.create(name=name, owner=request.user)
         GroupMember.objects.create(group=group, user=request.user, role='owner')
@@ -118,7 +120,7 @@ def edit_group(request, group_id):
             name = normalize_conversation_name(
                 request.POST.get('name', group.name))
         except ValidationError as exc:
-            messages.error(request, f'❌ {exc.messages[0]}')
+            messages.error(request, f'{exc.messages[0]}')
             return redirect('group_chat', group_id=group_id)
 
         old_avatar = group.avatar
@@ -133,7 +135,7 @@ def edit_group(request, group_id):
                 normalize_avatar(avatar)
             except ValidationError as exc:
                 message = exc.messages[0] if exc.messages else 'Недопустимый файл'
-                messages.error(request, f'❌ {message}')
+                messages.error(request, f'{message}')
                 return redirect('group_chat', group_id=group_id)
 
         group.name = name
@@ -162,7 +164,7 @@ def add_member(request, group_id):
         username = request.POST.get('username', '').strip()
         max_members = getattr(settings, 'MAX_GROUP_MEMBERS', DEFAULT_MAX_GROUP_MEMBERS)
         if GroupMember.objects.filter(group=group).count() >= max_members:
-            messages.error(request, f'❌ Лимит участников группы ({max_members})')
+            messages.error(request, f'Лимит участников группы ({max_members})')
             return redirect('group_chat', group_id=group_id)
         try:
             user = User.objects.get(
@@ -172,9 +174,9 @@ def add_member(request, group_id):
                 group=group, user=user, defaults={'role': 'member'}
             )
             if not created:
-                messages.warning(request, '⚠️ Уже в группе')
+                messages.warning(request, 'Уже в группе')
         except User.DoesNotExist:
-            messages.error(request, '❌ Пользователь не найден')
+            messages.error(request, 'Пользователь не найден')
     return redirect('group_chat', group_id=group_id)
 
 
@@ -193,7 +195,7 @@ def remove_member(request, group_id, user_id):
 
     target = get_object_or_404(GroupMember, group=group, user_id=user_id)
     if target.role == 'owner':
-        messages.error(request, '🚫 Нельзя удалить владельца')
+        messages.error(request, 'Нельзя удалить владельца')
     else:
         mark_conversation_read(target.user, f'group:{group.id}')
         target.delete()
@@ -214,10 +216,10 @@ def change_role(request, group_id, user_id, new_role):
 
     target = get_object_or_404(GroupMember, group=group, user_id=user_id)
     if target.user == group.owner:
-        messages.error(request, '🚫 Нельзя изменить роль владельца')
+        messages.error(request, 'Нельзя изменить роль владельца')
         return redirect('group_chat', group_id=group_id)
     if new_role in ['member', 'admin']:
         target.role = new_role
         target.save()
-        messages.success(request, f'✅ Роль изменена на {target.get_role_display()}')
+        messages.success(request, f'Роль изменена на {target.get_role_display()}')
     return redirect('group_chat', group_id=group_id)

@@ -92,7 +92,9 @@ fileUpload.addEventListener('change', function() {
             tag.remove();
             document.getElementById('file-upload').value = '';
         });
-        tag.append('📎 ', nameSpan, ' ', sizeSpan, ' ', removeBtn);
+        const clipIcon = document.createElement('i');
+        clipIcon.className = 'fa-solid fa-paperclip me-1';
+        tag.append(clipIcon, nameSpan, ' ', sizeSpan, ' ', removeBtn);
         fileTagContainer.appendChild(tag);
     }
 });
@@ -155,7 +157,7 @@ document.getElementById('chat-form')?.addEventListener('submit', function(e) {
     const hasFile = fileUpload.files.length > 0;
 
     if (!textContent && !hasFile) {
-        messageInput.placeholder = '⚠️ Введите текст или прикрепите файл';
+        messageInput.placeholder = 'Введите текст или прикрепите файл';
         setTimeout(() => messageInput.placeholder = 'Написать сообщение...', 2000);
         return;
     }
@@ -171,14 +173,14 @@ document.getElementById('chat-form')?.addEventListener('submit', function(e) {
     sendingDiv.className = 'd-flex justify-content-end mb-3';
     const bubble = document.createElement('div');
     bubble.className = 'message-bubble message-own sending';
-    bubble.textContent = textContent || '📎 Файл';
+    bubble.textContent = textContent || 'Файл';
     sendingDiv.appendChild(bubble);
     container.appendChild(sendingDiv);
     container.scrollTop = container.scrollHeight;
 
     const btn = document.getElementById('send-btn');
     btn.disabled = true;
-    btn.innerHTML = '<i class="bi bi-hourglass-split"></i>';
+    btn.innerHTML = '<i class="fa-solid fa-hourglass-half"></i>';
 
     fetch(this.action, { method: 'POST', body: formData })
     .then(r => r.json())
@@ -208,7 +210,7 @@ document.getElementById('chat-form')?.addEventListener('submit', function(e) {
     })
     .finally(() => {
         btn.disabled = false;
-        btn.innerHTML = '<i class="bi bi-send-fill"></i>';
+        btn.innerHTML = '<i class="fa-solid fa-paper-plane"></i>';
     });
 });
 
@@ -237,9 +239,15 @@ window.addEventListener('load', window.scrollToBottom);
 // ===== ПОЛЛЕР (вызывается и по таймеру, и после отправки) =====
 window.latestCursor = function() {
     let max = null;
+    let maxTime = -Infinity;
     document.querySelectorAll('[data-message-id]').forEach(function(el) {
         const c = el.dataset.cursor;
-        if (c && (!max || c > max)) max = c;
+        if (!c) return;
+        const time = window.cursorTime(c);
+        if (!isNaN(time) && time >= maxTime) {
+            maxTime = time;
+            max = c;
+        }
     });
     return max;
 };
@@ -279,7 +287,7 @@ if (!window.pollState) {
     if (userId) pollState.param = 'user_id=' + userId;
     else if (groupId) pollState.param = 'group_id=' + groupId;
 
-    window.autoRefreshInterval = setInterval(window.doPoll, 2000);
+    window.autoRefreshInterval = setInterval(window.doPoll, 1000);
     document.addEventListener('visibilitychange', function() {
         if (!document.hidden) window.doPoll();
     });

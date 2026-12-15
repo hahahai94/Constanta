@@ -116,7 +116,7 @@ class UltimateUserAdmin(BaseUserAdmin):
     is_banned.boolean = True
     is_banned.short_description = "Забанен"
 
-    @admin.action(description="🚫 Забанить выбранных пользователей")
+    @admin.action(description="Забанить выбранных пользователей")
     def ban_users(self, request, queryset):
         banned = 0
         skipped_self = False
@@ -146,7 +146,7 @@ class UltimateUserAdmin(BaseUserAdmin):
             message += ' (суперпользователи пропущены)'
         self.message_user(request, message, messages.SUCCESS)
 
-    @admin.action(description="✅ Разбанить выбранных пользователей")
+    @admin.action(description="Разбанить выбранных пользователей")
     def unban_users(self, request, queryset):
         queryset = queryset.filter(banned_at__isnull=False)
         if not request.user.is_superuser:
@@ -163,7 +163,7 @@ class UltimateUserAdmin(BaseUserAdmin):
             unbanned += 1
         self.message_user(request, f'Разбанено пользователей: {unbanned}', messages.SUCCESS)
 
-    @admin.action(description="📄 Экспорт пользователей в CSV")
+    @admin.action(description="Экспорт пользователей в CSV")
     def export_users_csv(self, request, queryset):
         return export_to_csv(
             self, request, queryset, 'users',

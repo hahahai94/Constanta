@@ -2,7 +2,7 @@
 {% load static %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261021">
+<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261215-2">
 {% endblock %}
 
 {% block content %}
@@ -16,10 +16,10 @@
     <div class="sidebar" id="chat-sidebar">
         <div class="p-3 border-bottom">
             <a href="{% url 'profile' %}" class="btn-grad grad-purple w-100 mb-2 rounded-pill" style="padding: 8px 15px; font-size: 14px;">
-                <i class="bi bi-person me-2"></i>Профиль
+                <i class="fa-solid fa-user me-2"></i>Профиль
             </a>
             <a href="{% url 'groups' %}" class="btn btn-outline-secondary w-100 rounded-pill" style="padding: 8px 15px; font-size: 14px;">
-                <i class="bi bi-folder me-2"></i>Мои группы
+                <i class="fa-solid fa-folder me-2"></i>Мои группы
             </a>
         </div>
 
@@ -45,9 +45,9 @@
                 <div class="flex-grow-1">
                     <div class="fw-bold mb-1">{{ member.user.username }}</div>
                     {% if member.user == group.owner %}
-                        <span class="badge bg-warning text-dark">👑 Владелец</span>
+                        <span class="badge bg-warning text-dark"><i class="fa-solid fa-crown me-1"></i>Владелец</span>
                     {% elif member.role == 'admin' %}
-                        <span class="badge" style="background: #667eea; color: white;">⭐ Админ</span>
+                        <span class="badge" style="background: #667eea; color: white;"><i class="fa-solid fa-star me-1"></i>Админ</span>
                     {% else %}
                         <span class="badge bg-secondary">Участник</span>
                     {% endif %}
@@ -55,13 +55,13 @@
                 {% if is_owner and member.user != request.user %}
                 <div class="dropdown">
                     <button class="btn btn-sm btn-light rounded-circle" data-bs-toggle="dropdown" style="width: 32px; height: 32px;">
-                        <i class="bi bi-three-dots-vertical"></i>
+                        <i class="fa-solid fa-ellipsis-vertical"></i>
                     </button>
                     <ul class="dropdown-menu dropdown-menu-end shadow">
-                        <li><button class="dropdown-item" data-change-role="{{ member.user.id }}" data-role="admin"><i class="bi bi-star me-2"></i>Сделать админом</button></li>
-                        <li><button class="dropdown-item" data-change-role="{{ member.user.id }}" data-role="member"><i class="bi bi-person me-2"></i>Обычный участник</button></li>
+                        <li><button class="dropdown-item" data-change-role="{{ member.user.id }}" data-role="admin"><i class="fa-solid fa-star me-2"></i>Сделать админом</button></li>
+                        <li><button class="dropdown-item" data-change-role="{{ member.user.id }}" data-role="member"><i class="fa-solid fa-user me-2"></i>Обычный участник</button></li>
                         <li><hr class="dropdown-divider"></li>
-                        <li><button class="dropdown-item text-danger" data-remove-member="{{ member.user.id }}"><i class="bi bi-trash me-2"></i>Удалить</button></li>
+                        <li><button class="dropdown-item text-danger" data-remove-member="{{ member.user.id }}"><i class="fa-solid fa-trash me-2"></i>Удалить</button></li>
                     </ul>
                 </div>
                 {% endif %}
@@ -72,10 +72,10 @@
         {% if is_owner %}
         <div class="p-3 border-top bg-light">
             <button class="btn btn-outline-primary btn-sm w-100 mb-2 rounded-pill" data-bs-toggle="modal" data-bs-target="#addModal" style="padding: 8px 15px; font-size: 14px;">
-                <i class="bi bi-person-plus me-2"></i>Добавить участника
+                <i class="fa-solid fa-user-plus me-2"></i>Добавить участника
             </button>
             <button class="btn btn-outline-secondary btn-sm w-100 rounded-pill" data-bs-toggle="modal" data-bs-target="#settingsModal" style="padding: 8px 15px; font-size: 14px;">
-                <i class="bi bi-gear me-2"></i>Настройки группы
+                <i class="fa-solid fa-gear me-2"></i>Настройки группы
             </button>
         </div>
         {% endif %}
@@ -87,7 +87,7 @@
     <div class="chat-main">
         <div class="bg-white border-bottom p-3 d-flex align-items-center shadow-sm">
             <button type="button" class="mobile-menu-btn me-2" id="mobile-menu-btn"
-                    aria-label="О группе" aria-controls="chat-sidebar" aria-expanded="false">☰</button>
+                    aria-label="О группе" aria-controls="chat-sidebar" aria-expanded="false"><i class="fa-solid fa-bars"></i></button>
             <img src="{{ group.get_avatar_url }}"
                  class="rounded-circle me-3 shadow-sm" style="width: 45px; height: 45px; object-fit: cover;">
             <div>
@@ -126,21 +126,21 @@
                 <input type="hidden" name="reply_to_id" id="reply-to-id" value="">
 
                 <button type="button" class="btn btn-light rounded-circle" style="width: 40px; height: 40px; flex-shrink: 0;"
-                        id="emoji-btn" title="Эмодзи">😊</button>
+                        id="emoji-btn" title="Эмодзи"><i class="fa-regular fa-face-smile"></i></button>
 
                 <input type="text" name="content" id="message-input" class="form-control rounded-pill px-4"
                        placeholder="Написать сообщение..." style="background: #f0f2f5; border: none;">
 
                 <label for="file-upload" class="btn btn-light rounded-circle mb-0"
                        style="width: 40px; height: 40px; flex-shrink: 0; cursor: pointer;" title="Прикрепить файл">
-                    <i class="bi bi-paperclip"></i>
+                    <i class="fa-solid fa-paperclip"></i>
                 </label>
                 <input type="file" id="file-upload" class="d-none" name="attachment"
                        accept="image/*,audio/*,.pdf,.doc,.docx,.txt,.zip,.rar,.7z">
 
                 <button type="submit" class="btn btn-primary rounded-circle"
                         style="width: 45px; height: 45px; flex-shrink: 0;" id="send-btn">
-                    <i class="bi bi-send-fill"></i>
+                    <i class="fa-solid fa-paper-plane"></i>
                 </button>
             </form>
 
@@ -153,7 +153,7 @@
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content border-0 shadow">
             <div class="modal-header modal-header-gradient border-0">
-                <h5 class="modal-title mb-0"><i class="bi bi-gear me-2"></i>Настройки группы</h5>
+                <h5 class="modal-title mb-0"><i class="fa-solid fa-gear me-2"></i>Настройки группы</h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body p-4">
@@ -163,7 +163,7 @@
                              id="modal-avatar-preview"
                              class="rounded-circle" style="width: 120px; height: 120px; object-fit: cover; border: 3px solid #667eea;">
                         <label for="avatar-upload" class="avatar-upload-overlay" title="Изменить аватарку">
-                            <i class="bi bi-camera-fill"></i>
+                            <i class="fa-solid fa-camera"></i>
                         </label>
                         <input type="file" id="avatar-upload" class="d-none" accept="image/*">
                     </div>
@@ -189,7 +189,7 @@
             <div class="modal-footer border-0">
                 <button type="button" class="btn btn-outline-secondary rounded-pill px-4" data-bs-dismiss="modal">Отмена</button>
                 <button type="button" class="btn btn-primary rounded-pill px-4" data-save-group>
-                    <i class="bi bi-check-lg me-2"></i>Сохранить
+                    <i class="fa-solid fa-check me-2"></i>Сохранить
                 </button>
             </div>
         </div>
@@ -200,16 +200,18 @@
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content border-0 shadow">
             <div class="modal-header modal-header-gradient border-0">
-                <h5 class="modal-title mb-0"><i class="bi bi-person-plus me-2"></i>Добавить участника</h5>
+                <h5 class="modal-title mb-0"><i class="fa-solid fa-user-plus me-2"></i>Добавить участника</h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body p-4">
                 <div class="mb-3">
-                    <label class="form-label fw-bold">Поиск пользователя</label>
-                    <input type="text" id="add-member-input" class="form-control"
-                           placeholder="Введите никнейм и нажмите Enter..." autofocus>
-                    <small class="text-muted">Никнейм должен точно совпадать с логином пользователя</small>
+                    <label class="form-label fw-bold" for="add-member-select">Выберите пользователя</label>
+                    {{ add_member_form.user }}
+                    <small class="text-muted">В списке только пользователи, которых ещё нет в группе</small>
                 </div>
+                <button type="button" class="btn btn-primary w-100 rounded-pill" id="add-member-btn">
+                    <i class="fa-solid fa-user-plus me-2"></i>Добавить в группу
+                </button>
             </div>
         </div>
     </div>
@@ -218,6 +220,6 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{% static 'js/chat-history.js' %}"></script>
-<script src="{% static 'js/chat-group.js' %}"></script>
+<script src="{% static 'js/chat-history.js' %}?v=20261215"></script>
+<script src="{% static 'js/chat-group.js' %}?v=20261215-3"></script>
 {% endblock %}

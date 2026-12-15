@@ -3,10 +3,10 @@
     <ul class="pagination justify-content-center">
         {% if page_obj.has_previous %}
         <li class="page-item">
-            <a class="page-link" href="?page={{ page_obj.previous_page_number }}{{ extra_query|default:'' }}">← Назад</a>
+            <a class="page-link" href="?page={{ page_obj.previous_page_number }}{{ extra_query|default:'' }}"><i class="fa-solid fa-arrow-left me-1"></i>Назад</a>
         </li>
         {% else %}
-        <li class="page-item disabled"><span class="page-link">← Назад</span></li>
+        <li class="page-item disabled"><span class="page-link"><i class="fa-solid fa-arrow-left me-1"></i>Назад</span></li>
         {% endif %}
 
         <li class="page-item disabled">
@@ -15,10 +15,10 @@
 
         {% if page_obj.has_next %}
         <li class="page-item">
-            <a class="page-link" href="?page={{ page_obj.next_page_number }}{{ extra_query|default:'' }}">Вперёд →</a>
+            <a class="page-link" href="?page={{ page_obj.next_page_number }}{{ extra_query|default:'' }}">Вперёд<i class="fa-solid fa-arrow-right ms-1"></i></a>
         </li>
         {% else %}
-        <li class="page-item disabled"><span class="page-link">Вперёд →</span></li>
+        <li class="page-item disabled"><span class="page-link">Вперёд<i class="fa-solid fa-arrow-right ms-1"></i></span></li>
         {% endif %}
     </ul>
 </nav>

@@ -3,18 +3,11 @@
 
 {% block content %}
 <div class="container py-5">
-    {% if messages %}
-    {% for message in messages %}
-    <div class="alert alert-{{ message.tags }} alert-dismissible fade show" role="alert">
-        {{ message }}
-        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-    </div>
-    {% endfor %}
-    {% endif %}
+    {% include 'parts/messages.html' %}
     <div class="row justify-content-center">
         <div class="col-md-7">
             <div class="card-modern">
-                <!-- 🔹 Шапка профиля -->
+                <!-- Шапка профиля -->
                 <div class="text-center mb-4">
 <div class="position-relative d-inline-block">
         <img src="{{ request.user.get_avatar_url }}"
@@ -24,7 +17,7 @@
                       color: white; width: 40px; height: 40px; border-radius: 50%;
                       display: flex; align-items: center; justify-content: center;
                       cursor: pointer; border: 3px solid white;">
-            <i class="bi bi-camera-fill"></i>
+            <i class="fa-solid fa-camera"></i>
         </label>
     </div>
     <small class="text-muted d-block mt-2">Нажмите на камеру, чтобы изменить аватарку</small>
@@ -35,46 +28,46 @@
     {% endif %}
 </div>
 
-                <!-- 🔹 Форма редактирования -->
+                <!-- Форма редактирования -->
                 <form method="post" enctype="multipart/form-data">
                     {% csrf_token %}
 
                     <input type="file" id="avatar-upload" class="d-none" name="avatar" accept="image/*">
 
                     <div class="mb-3">
-                        <label class="form-label fw-bold">🏷️ Ник / Имя</label>
+                        <label class="form-label fw-bold"><i class="fa-solid fa-tag me-1"></i>Ник / Имя</label>
                         <input type="text" name="nick" class="form-control-modern w-100" value="{{ user.nick|default:'' }}" style="box-sizing:border-box;">
                     </div>
 
                     <div class="mb-3">
-                        <label class="form-label fw-bold">📧 Email</label>
+                        <label class="form-label fw-bold"><i class="fa-solid fa-envelope me-1"></i>Email</label>
                         <input type="email" name="email" class="form-control-modern w-100" value="{{ user.email|default:'' }}" style="box-sizing:border-box;">
                     </div>
 
                     <div class="mb-3">
-                        <label class="form-label fw-bold">📝 О себе</label>
+                        <label class="form-label fw-bold"><i class="fa-solid fa-pen me-1"></i>О себе</label>
                         <textarea name="bio" class="form-control-modern w-100" rows="3" style="box-sizing:border-box;">{{ user.bio|default:'' }}</textarea>
                     </div>
 
-                    <button type="submit" class="btn btn-primary w-100">💾 Сохранить изменения</button>
+                    <button type="submit" class="btn btn-primary w-100"><i class="fa-solid fa-floppy-disk me-2"></i>Сохранить изменения</button>
                 </form>
 
                 <hr class="my-4">
 
-                <!-- 🔹 Управление аккаунтом -->
-                <h5 class="text-center mb-3 text-muted">⚙️ Управление аккаунтом</h5>
+                <!-- Управление аккаунтом -->
+                <h5 class="text-center mb-3 text-muted"><i class="fa-solid fa-gear me-2"></i>Управление аккаунтом</h5>
                 <div class="row g-3">
                     <div class="col-md-6">
-                        <a href="{% url 'change_username' %}" class="btn btn-outline-primary w-100">🔤 Сменить логин</a>
+                        <a href="{% url 'change_username' %}" class="btn btn-outline-primary w-100"><i class="fa-solid fa-font me-2"></i>Сменить логин</a>
                     </div>
                     <div class="col-md-6">
-                        <a href="{% url 'change_password' %}" class="btn btn-outline-secondary w-100">🔒 Сменить пароль</a>
+                        <a href="{% url 'change_password' %}" class="btn btn-outline-secondary w-100"><i class="fa-solid fa-lock me-2"></i>Сменить пароль</a>
                     </div>
                     <div class="col-12">
                         <form method="post" action="{% url 'logout' %}">
                             {% csrf_token %}
                             <button type="submit" class="btn btn-outline-danger w-100"
-                                    data-confirm="Вы действительно хотите выйти из системы?">🚪 Выйти из аккаунта</button>
+                                    data-confirm="Вы действительно хотите выйти из системы?"><i class="fa-solid fa-right-from-bracket me-2"></i>Выйти из аккаунта</button>
                         </form>
                     </div>
                 </div>

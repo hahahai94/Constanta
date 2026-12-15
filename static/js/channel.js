@@ -7,9 +7,15 @@ const postsContainer = document.querySelector('.posts-container');
 
 function latestCursor() {
     let max = null;
+    let maxTime = -Infinity;
     document.querySelectorAll('[data-message-id]').forEach(function(el) {
         const c = el.dataset.cursor;
-        if (c && (!max || c > max)) max = c;
+        if (!c) return;
+        const time = window.cursorTime(c);
+        if (!isNaN(time) && time >= maxTime) {
+            maxTime = time;
+            max = c;
+        }
     });
     return max;
 }
@@ -67,7 +73,7 @@ function doPoll(force) {
 }
 
 if (channelId) {
-    setInterval(doPoll, 3000);
+    setInterval(doPoll, 1000);
     document.addEventListener('visibilitychange', function() {
         if (!document.hidden) doPoll();
     });

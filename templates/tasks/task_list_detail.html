@@ -48,19 +48,12 @@
 {% block content %}
 
 <div class="container py-4">
-    {% if messages %}
-    {% for message in messages %}
-    <div class="alert alert-{{ message.tags }} alert-dismissible fade show" role="alert">
-        {{ message }}
-        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-    </div>
-    {% endfor %}
-    {% endif %}
+    {% include 'parts/messages.html' %}
 
     <div class="d-flex justify-content-between align-items-center mb-4">
         <div>
             <a href="{% url 'task_lists' %}" class="btn btn-outline-secondary rounded-pill px-3 me-2">
-                <i class="bi bi-arrow-left"></i>
+                <i class="fa-solid fa-arrow-left"></i>
             </a>
             <span class="fw-bold fs-4">{{ task_list.name }}</span>
             {% if task_list.description %}
@@ -69,13 +62,13 @@
         </div>
         <div class="d-flex gap-2">
             <button class="btn btn-primary rounded-pill px-4" data-bs-toggle="modal" data-bs-target="#addTaskModal">
-                <i class="bi bi-plus-lg me-2"></i>Задача
+                <i class="fa-solid fa-plus me-2"></i>Задача
             </button>
             <form method="post" action="{% url 'delete_task_list' task_list.id %}" class="d-inline">
                 {% csrf_token %}
                 <button type="submit" class="btn btn-outline-danger rounded-pill px-3"
                         data-confirm="Удалить весь список с задачами?">
-                    <i class="bi bi-trash"></i>
+                    <i class="fa-solid fa-trash"></i>
                 </button>
             </form>
         </div>
@@ -91,7 +84,7 @@
                     <input type="hidden" name="action" value="toggle_task">
                     <input type="hidden" name="task_id" value="{{ task.id }}">
                     <button type="submit" class="task-check {% if task.is_done %}checked{% endif %}">
-                        {% if task.is_done %}<i class="bi bi-check" style="font-size: 14px; color: white;"></i>{% endif %}
+                        {% if task.is_done %}<i class="fa-solid fa-check" style="font-size: 14px; color: white;"></i>{% endif %}
                     </button>
                 </form>
                 <div class="flex-grow-1">
@@ -103,11 +96,11 @@
                 <small class="text-muted">{{ task.created_at|date:"d.m" }}</small>
                 <div class="dropdown">
                     <button class="btn btn-sm btn-light rounded-circle" data-bs-toggle="dropdown" style="width: 32px; height: 32px;">
-                        <i class="bi bi-three-dots"></i>
+                        <i class="fa-solid fa-ellipsis"></i>
                     </button>
                     <ul class="dropdown-menu dropdown-menu-end shadow">
                         <li><button class="dropdown-item" data-bs-toggle="modal" data-bs-target="#editTaskModal{{ task.id }}">
-                            <i class="bi bi-pencil me-2"></i>Редактировать
+                            <i class="fa-solid fa-pen me-2"></i>Редактировать
                         </button></li>
                         <li><hr class="dropdown-divider"></li>
                         <li>
@@ -117,7 +110,7 @@
                                 <input type="hidden" name="task_id" value="{{ task.id }}">
                                 <button type="submit" class="dropdown-item text-danger"
                                         data-confirm="Удалить задачу?">
-                                    <i class="bi bi-trash me-2"></i>Удалить
+                                    <i class="fa-solid fa-trash me-2"></i>Удалить
                                 </button>
                             </form>
                         </li>
@@ -130,7 +123,7 @@
             <div class="modal-dialog modal-dialog-centered">
                 <div class="modal-content border-0 shadow">
                     <div class="modal-header" style="background: #667eea; color: white;">
-                        <h5 class="modal-title"><i class="bi bi-pencil me-2"></i>Редактировать задачу</h5>
+                        <h5 class="modal-title"><i class="fa-solid fa-pen me-2"></i>Редактировать задачу</h5>
                         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
                     </div>
                     <form method="post" action="{% url 'task_list_detail' task_list.id %}">
@@ -160,7 +153,7 @@
     {% include 'parts/pagination.html' with page_obj=tasks %}
     {% else %}
     <div class="text-center py-5 text-muted">
-        <i class="bi bi-check2-square" style="font-size: 4rem; opacity: 0.3;"></i>
+        <i class="fa-solid fa-square-check" style="font-size: 4rem; opacity: 0.3;"></i>
         <p class="mt-3 fs-5">Здесь пока нет задач</p>
         <button class="btn btn-primary rounded-pill px-4" data-bs-toggle="modal" data-bs-target="#addTaskModal">
             Добавить первую задачу
@@ -173,7 +166,7 @@
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content border-0 shadow">
             <div class="modal-header" style="background: #667eea; color: white;">
-                <h5 class="modal-title"><i class="bi bi-plus-lg me-2"></i>Новая задача</h5>
+                <h5 class="modal-title"><i class="fa-solid fa-plus me-2"></i>Новая задача</h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
             <form method="post" action="{% url 'task_list_detail' task_list.id %}">

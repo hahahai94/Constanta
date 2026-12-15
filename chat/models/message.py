@@ -103,13 +103,13 @@ class Message(models.Model):
         if self.content:
             return self.content
         if self.attachment_type == 'image':
-            return '📷 Фото'
+            return 'Фото'
         if self.attachment_type == 'voice':
-            return '🎤 Голосовое сообщение'
+            return 'Голосовое сообщение'
         if self.attachment_type == 'file':
             name = self.get_attachment_name()
-            return f'📎 {name}' if name else '📎 Файл'
-        return '📎 Вложение' if self.attachment else ''
+            return name or 'Файл'
+        return 'Вложение' if self.attachment else ''
 
     def save(self, *args, **kwargs):
         if self.attachment:

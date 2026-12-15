@@ -379,8 +379,13 @@ body {
 
 /* ===== Эмодзи ===== */
 .emoji-btn {
-    font-size: 1.5rem;
-    padding: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    aspect-ratio: 1 / 1;
+    min-width: 40px;
+    font-size: 1.45rem;
+    padding: 0;
     background: #f8f9fa;
     border: 1px solid #e9ecef;
     border-radius: 8px;

@@ -180,7 +180,7 @@ SESSION_COOKIE_AGE = env.int('SESSION_COOKIE_AGE', default=86400)
 SESSION_SAVE_EVERY_REQUEST = env.bool('SESSION_SAVE_EVERY_REQUEST', default=False)
 MESSAGE_STORAGE = 'django.contrib.messages.storage.session.SessionStorage'
 
-# 🔒 Безопасность cookie
+# Безопасность cookie
 SESSION_COOKIE_HTTPONLY = True
 CSRF_COOKIE_HTTPONLY = True
 SESSION_EXPIRE_AT_BROWSER_CLOSE = True

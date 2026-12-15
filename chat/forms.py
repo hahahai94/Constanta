@@ -38,20 +38,33 @@ class GroupForm(forms.ModelForm):
 GroupEditForm = GroupForm
 
 
+class MemberChoiceField(forms.ModelChoiceField):
+    """Показывает ник, а в скобках — логин, чтобы однофамильцев можно было различить."""
+
+    def label_from_instance(self, obj):
+        display = obj.get_display_name()
+        if display and display != obj.username:
+            return f'{display} (@{obj.username})'
+        return obj.username
+
+
 class AddMemberForm(forms.Form):
-    user = forms.ModelChoiceField(
+    user = MemberChoiceField(
         queryset=User.objects.all(),
+        to_field_name='username',
         label="Выберите пользователя",
-        widget=forms.Select(attrs={'class': 'form-control'}),
-        empty_label="Выберите пользователя"
+        widget=forms.Select(attrs={'class': 'form-select', 'id': 'add-member-select'}),
+        empty_label="— выберите пользователя —"
     )
 
     def __init__(self, *args, **kwargs):
         self.group = kwargs.pop('group', None)
         super().__init__(*args, **kwargs)
+        users = User.objects.filter(is_active=True, banned_at__isnull=True)
         if self.group:
             member_ids = GroupMember.objects.filter(group=self.group).values_list('user_id', flat=True)
-            self.fields['user'].queryset = User.objects.exclude(id__in=member_ids)
+            users = users.exclude(id__in=member_ids)
+        self.fields['user'].queryset = users.order_by('username')
 
 
 class ChangeMemberRoleForm(forms.Form):

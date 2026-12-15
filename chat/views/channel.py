@@ -92,12 +92,12 @@ def create_channel(request):
         try:
             name = normalize_conversation_name(request.POST.get('name', ''))
         except ValidationError as exc:
-            messages.error(request, f'❌ {exc.messages[0]}')
+            messages.error(request, f'{exc.messages[0]}')
             return redirect('channel_list')
         if Channel.objects.filter(owner=request.user).count() >= settings.MAX_CHANNELS_PER_USER:
             # раньше каналы не ограничивались вовсе, в отличие от групп (П-28)
             messages.error(
-                request, f'❌ Лимит каналов ({settings.MAX_CHANNELS_PER_USER})')
+                request, f'Лимит каналов ({settings.MAX_CHANNELS_PER_USER})')
             return redirect('channel_list')
         is_private = request.POST.get('is_private') == '1'
         channel = Channel.objects.create(name=name, owner=request.user, is_private=is_private)
@@ -118,7 +118,7 @@ def edit_channel(request, channel_id):
             name = normalize_conversation_name(
                 request.POST.get('name', channel.name))
         except ValidationError as exc:
-            messages.error(request, f'❌ {exc.messages[0]}')
+            messages.error(request, f'{exc.messages[0]}')
             return redirect('channel_view', channel_id=channel_id)
 
         old_avatar = channel.avatar
@@ -131,7 +131,7 @@ def edit_channel(request, channel_id):
                 normalize_avatar(avatar)
             except ValidationError as exc:
                 message = exc.messages[0] if exc.messages else 'Недопустимый файл'
-                messages.error(request, f'❌ {message}')
+                messages.error(request, f'{message}')
                 return redirect('channel_view', channel_id=channel_id)
 
         channel.name = name

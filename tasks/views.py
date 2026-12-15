@@ -62,7 +62,7 @@ def task_list_detail(request, list_id):
         if action == 'add_task':
             max_tasks = getattr(settings, 'MAX_TASKS_PER_LIST', DEFAULT_MAX_TASKS_PER_LIST)
             if task_list.tasks.count() >= max_tasks:
-                messages.error(request, f'❌ Лимит задач в одном списке ({max_tasks})')
+                messages.error(request, f'Лимит задач в одном списке ({max_tasks})')
                 return redirect('task_list_detail', list_id=list_id)
             form = TaskForm(request.POST)
             if form.is_valid():
@@ -71,7 +71,7 @@ def task_list_detail(request, list_id):
                 task.created_by = request.user
                 task.save()
             else:
-                messages.error(request, f'❌ {_first_error(form)}')
+                messages.error(request, f'{_first_error(form)}')
 
         elif action == 'toggle_task':
             task_id = _parse_task_id(request.POST.get('task_id'))
@@ -100,7 +100,7 @@ def task_list_detail(request, list_id):
             if form.is_valid():
                 form.save()
             else:
-                messages.error(request, f'❌ {_first_error(form)}')
+                messages.error(request, f'{_first_error(form)}')
 
         else:
             messages.warning(request, 'Неизвестное действие')
@@ -121,7 +121,7 @@ def create_task_list(request):
 
     max_lists = getattr(settings, 'MAX_TASK_LISTS_PER_USER', DEFAULT_MAX_TASK_LISTS)
     if TaskList.objects.filter(owner=request.user).count() >= max_lists:
-        messages.error(request, f'❌ Лимит списков задач ({max_lists})')
+        messages.error(request, f'Лимит списков задач ({max_lists})')
         return redirect('task_lists')
 
     form = TaskListForm(request.POST)
@@ -130,7 +130,7 @@ def create_task_list(request):
         task_list.owner = request.user
         task_list.save()
     else:
-        messages.error(request, f'❌ {_first_error(form)}')
+        messages.error(request, f'{_first_error(form)}')
     return redirect('task_lists')
 
 
@@ -144,7 +144,7 @@ def edit_task_list(request, list_id):
     if form.is_valid():
         form.save()
     else:
-        messages.error(request, f'❌ {_first_error(form)}')
+        messages.error(request, f'{_first_error(form)}')
     return redirect('task_lists')
 
 

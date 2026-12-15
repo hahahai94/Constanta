@@ -98,7 +98,10 @@
     <!--  Поиск -->
     <div class="search-bar">
         <form method="get" action="{% url 'users_catalog' %}" class="d-flex gap-2">
-            <input type="text" name="q" class="form-control" placeholder="🔍 Поиск по имени или нику..." value="{{ query }}">
+            <div class="input-group flex-grow-1">
+                <span class="input-group-text bg-light border-0"><i class="fa-solid fa-magnifying-glass"></i></span>
+                <input type="text" name="q" class="form-control" placeholder="Поиск по имени или нику..." value="{{ query }}">
+            </div>
             <button type="submit" class="btn btn-primary px-4">Найти</button>
         </form>
     </div>
@@ -119,7 +122,7 @@
                         </a>
                         <div class="mt-1">{{ user|user_status }}</div>
                         <a href="{% url 'main' %}?user_id={{ user.id }}" class="btn-write">
-                            <i class="bi bi-chat-left-fill"></i> Написать
+                            <i class="fa-solid fa-comment"></i> Написать
                         </a>
                     </div>
                 </div>
@@ -129,7 +132,7 @@
         {% empty %}
         <div class="col-12">
             <div class="empty-state">
-                <i class="bi bi-people"></i>
+                <i class="fa-solid fa-users"></i>
                 <h4>Пользователи не найдены</h4>
                 <p>Попробуйте изменить запрос или зарегистрируйте новых участников</p>
             </div>

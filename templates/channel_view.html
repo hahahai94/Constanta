@@ -41,7 +41,7 @@
       {% if channel.is_private %}<span class="badge bg-warning ms-1">Приватный</span>{% endif %}
     </div>
     <div class="ms-auto">
-      <a href="{% url 'channel_list' %}" class="text-white me-2" style="text-decoration:none;opacity:0.9;">← Все каналы</a>
+      <a href="{% url 'channel_list' %}" class="text-white me-2" style="text-decoration:none;opacity:0.9;"><i class="fa-solid fa-arrow-left me-1"></i>Все каналы</a>
       {% if membership.role == 'owner' or membership.role == 'admin' %}
       <a href="{% url 'edit_channel' channel.id %}" class="btn btn-light" style="padding: 6px 14px; font-size: 13px;">Редактировать</a>
       {% endif %}
@@ -92,7 +92,7 @@
   {% endif %}
   {% if invite_url and not edit_mode %}
   <div class="post-form">
-    <h6 class="mb-2">🔗 Ссылка-приглашение</h6>
+    <h6 class="mb-2"><i class="fa-solid fa-link me-2"></i>Ссылка-приглашение</h6>
     <div class="d-flex">
       <input type="text" class="form-control me-2" value="{{ invite_url }}" readonly data-select-on-focus>
       <form method="post" action="{% url 'channel_regenerate_invite' channel.id %}">
@@ -125,7 +125,7 @@
   <div class="text-center mb-3">
     <button class="btn btn-outline-primary btn-sm rounded-pill" id="load-more-btn"
             data-page="{{ posts_page.next_page_number }}">
-      <i class="bi bi-arrow-down-circle me-1"></i>Загрузить ещё
+      <i class="fa-solid fa-arrow-down me-1"></i>Загрузить ещё
     </button>
   </div>
   {% endif %}
@@ -134,5 +134,5 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="{% static 'js/channel.js' %}"></script>
+<script src="{% static 'js/channel.js' %}?v=20261215"></script>
 {% endblock %}

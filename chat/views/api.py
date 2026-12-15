@@ -14,7 +14,7 @@ from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
-from django.views.decorators.http import require_POST
+from django.views.decorators.cache import never_cache
 from chat.models import Group, Message, GroupMember, Channel, ChannelMember
 from chat.utils import (
     create_notification, normalize_conversation_name, parse_mentions, rate_limit,
@@ -582,8 +582,8 @@ def api_channel_post(request, channel_id):
 
 
 @login_required
-@require_POST
-@rate_limit('api_poll', limit=180, period=60)
+@never_cache
+@rate_limit('api_poll', limit=300, period=60)
 def api_poll(request):
     """Получение новых сообщений (созданных после курсора `after`) — для автообновления.
 
@@ -591,8 +591,8 @@ def api_poll(request):
     Так как `Message.id` — UUID, а не автоинкремент, сравнение по времени корректно
     упорядочивает сообщения и не зависит от порядка создания UUID.
 
-    Лимит поднят до 180/мин: клиент опрашивает эндпоинт раз в 2 секунды, то
-    есть ~30 запросов в минуту на вкладку, и прежние 30/60 заблокировали бы
+    Лимит поднят до 300/мин: клиент опрашивает эндпоинт раз в секунду, то
+    есть ~60 запросов в минуту на вкладку, и прежние 30/60 заблокировали бы
     обычную работу теперь, когда лимит действительно применяется (П-6).
     Ответ ограничен `POLL_MAX_MESSAGES`, чтобы запрос без курсора не выгружал
     весь канал целиком (П-6).
@@ -668,23 +668,24 @@ def api_poll(request):
     # сообщение — клиент продолжит с него и ничего не потеряет.
     messages = list(messages_qs[:POLL_MAX_MESSAGES])
 
-    from django.template.loader import render_to_string
-    html = render_to_string(template_name, {
-        'messages': messages,
-        'posts': messages,
-        'request': request,
-        'user': request.user,
-    })
-
     newest = max((m.created_at for m in messages), default=None)
-
-    # Превью последнего сообщения для списка чатов: обновляется без
-    # перезагрузки страницы, чтобы под ником не оставался старый текст.
     last_message = messages[-1] if messages else None
 
-    # Пока чат открыт, его уведомления не должны копиться и показываться
-    # в других вкладках/на странице уведомлений.
-    mark_conversation_read(user, conversation_key)
+    # При опросе раз в секунду пустой ответ приходит гораздо чаще, чем
+    # сообщения, поэтому шаблон и лишние UPDATE-запросы выполняем только
+    # когда действительно есть что показать.
+    html = ''
+    if messages:
+        from django.template.loader import render_to_string
+        html = render_to_string(template_name, {
+            'messages': messages,
+            'posts': messages,
+            'request': request,
+            'user': request.user,
+        })
+        # Пока чат открыт, его уведомления не должны копиться и показываться
+        # в других вкладках/на странице уведомлений.
+        mark_conversation_read(user, conversation_key)
 
     return JsonResponse({
         'html': html,

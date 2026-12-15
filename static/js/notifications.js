@@ -55,9 +55,13 @@
             ? `<span class="badge bg-primary rounded-pill ms-1">${escapeHtml(event.unread_count)}</span>`
             : '';
 
+        const iconClass = (typeof event.icon === 'string' && /^fa-[a-z0-9-]+$/.test(event.icon))
+            ? event.icon
+            : 'fa-bell';
+
         toast.innerHTML = `
             <div class="toast-header">
-                <strong class="me-auto text-truncate">${escapeHtml(event.icon || '🔔')} ${escapeHtml(event.title || 'Уведомление')}${countBadge}</strong>
+                <strong class="me-auto text-truncate"><i class="fa-solid ${iconClass} me-1"></i>${escapeHtml(event.title || 'Уведомление')}${countBadge}</strong>
                 <button type="button" class="btn-close ms-2" aria-label="Закрыть"></button>
             </div>
             <div class="toast-body small text-truncate">${escapeHtml(event.message || '')}</div>

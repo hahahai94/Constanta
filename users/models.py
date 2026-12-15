@@ -166,12 +166,13 @@ class Notification(models.Model):
         return f"{self.user.username} - {self.notification_type}"
 
     def get_icon(self):
+        """CSS-класс Font Awesome для типа уведомления."""
         icons = {
-            'message': '💬',
-            'mention': '📢',
-            'group_add': '📁',
+            'message': 'fa-comment',
+            'mention': 'fa-bullhorn',
+            'group_add': 'fa-folder-plus',
         }
-        return icons.get(self.notification_type, '🔔')
+        return icons.get(self.notification_type, 'fa-bell')
 
 
 class BannedIP(models.Model):

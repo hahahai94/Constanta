@@ -3,17 +3,10 @@
 
 {% block content %}
 <div class="container py-4">
-    {% if messages %}
-    {% for message in messages %}
-    <div class="alert alert-{{ message.tags }} alert-dismissible fade show" role="alert">
-        {{ message }}
-        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-    </div>
-    {% endfor %}
-    {% endif %}
+    {% include 'parts/messages.html' %}
     <div class="d-flex justify-content-between align-items-center mb-4">
-        <h2>📁 Мои группы</h2>
-        <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#createGroupModal">➕ Создать группу</button>
+        <h2><i class="fa-solid fa-folder me-2"></i>Мои группы</h2>
+        <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#createGroupModal"><i class="fa-solid fa-plus me-2"></i>Создать группу</button>
     </div>
 
     <div class="row g-4">
@@ -34,7 +27,7 @@
                 </div>
                 <p class="text-muted small">{{ membership.group.description|truncatewords:15 }}</p>
                 <div class="d-grid">
-                    <a href="{% url 'group_chat' membership.group.id %}" class="btn btn-primary w-100">Открыть чат 💬</a>
+                    <a href="{% url 'group_chat' membership.group.id %}" class="btn btn-primary w-100"><i class="fa-solid fa-comments me-2"></i>Открыть чат</a>
                 </div>
             </div>
         </div>
@@ -69,14 +62,14 @@
     {% endif %}
 </div>
 
-<!-- 🔹 МОДАЛКА СОЗДАНИЯ ГРУППЫ -->
+<!-- МОДАЛКА СОЗДАНИЯ ГРУППЫ -->
 <div class="modal fade" id="createGroupModal" tabindex="-1">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content" style="border-radius: 20px; overflow: hidden;">
             <form method="post" action="{% url 'create_group' %}">
                 {% csrf_token %}
                 <div class="modal-header border-0 pb-0">
-                    <h5 class="modal-title">➕ Новая группа</h5>
+                    <h5 class="modal-title"><i class="fa-solid fa-plus me-2"></i>Новая группа</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">

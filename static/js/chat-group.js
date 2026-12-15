@@ -96,7 +96,9 @@ fileUpload.addEventListener('change', function() {
             tag.remove();
             document.getElementById('file-upload').value = '';
         });
-        tag.append('📎 ', nameSpan, ' ', sizeSpan, ' ', removeBtn);
+        const clipIcon = document.createElement('i');
+        clipIcon.className = 'fa-solid fa-paperclip me-1';
+        tag.append(clipIcon, nameSpan, ' ', sizeSpan, ' ', removeBtn);
         fileTagContainer.appendChild(tag);
     }
 });
@@ -161,7 +163,7 @@ document.getElementById('chat-form').addEventListener('submit', function(e) {
     const hasFile = fileUpload.files.length > 0;
 
     if (!textContent && !hasFile) {
-        messageInput.placeholder = "⚠️ Введите текст или прикрепите файл";
+        messageInput.placeholder = "Введите текст или прикрепите файл";
         setTimeout(() => messageInput.placeholder = "Написать сообщение...", 2000);
         return;
     }
@@ -176,14 +178,14 @@ document.getElementById('chat-form').addEventListener('submit', function(e) {
     sendingDiv.className = 'd-flex justify-content-end mb-3';
     const bubble = document.createElement('div');
     bubble.className = 'message-bubble message-own sending';
-    bubble.textContent = textContent || '📎 Файл';
+    bubble.textContent = textContent || 'Файл';
     sendingDiv.appendChild(bubble);
     container.appendChild(sendingDiv);
     container.scrollTop = container.scrollHeight;
 
     const btn = document.getElementById('send-btn');
     btn.disabled = true;
-    btn.innerHTML = '<i class="bi bi-hourglass-split"></i>';
+    btn.innerHTML = '<i class="fa-solid fa-hourglass-half"></i>';
 
     fetch(this.action, { method: 'POST', body: formData })
         .then(r => r.json())
@@ -214,7 +216,7 @@ document.getElementById('chat-form').addEventListener('submit', function(e) {
         })
         .finally(() => {
             btn.disabled = false;
-            btn.innerHTML = '<i class="bi bi-send-fill"></i>';
+            btn.innerHTML = '<i class="fa-solid fa-paper-plane"></i>';
         });
 });
 
@@ -235,9 +237,15 @@ window.addEventListener('load', window.scrollToBottom);
 // ===== 5. АВТООБНОВЛЕНИЕ (JSON API) =====
 window.latestCursor = function() {
     let max = null;
+    let maxTime = -Infinity;
     document.querySelectorAll('[data-message-id]').forEach(function(el) {
         const c = el.dataset.cursor;
-        if (c && (!max || c > max)) max = c;
+        if (!c) return;
+        const time = window.cursorTime(c);
+        if (!isNaN(time) && time >= maxTime) {
+            maxTime = time;
+            max = c;
+        }
     });
     return max;
 };
@@ -271,7 +279,7 @@ window.latestCursor = function() {
             });
     };
 
-    setInterval(window.doPoll, 2000);
+    setInterval(window.doPoll, 1000);
     document.addEventListener('visibilitychange', function() {
         if (!document.hidden) window.doPoll();
     });
@@ -356,30 +364,42 @@ document.getElementById('avatar-upload')?.addEventListener('change', function(e)
     }
 });
 
-document.getElementById('add-member-input')?.addEventListener('keypress', function(e) {
-    if (e.key === 'Enter') {
-        e.preventDefault();
-        const username = this.value.trim();
-        if (username) {
-            fetch(urls.addMember, {
-                method: 'POST',
-                headers: {
-                    'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value,
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({ group_id: groupId, username: username })
-            })
-            .then(r => r.json())
-            .then(d => {
-                if (d.status === 'ok') {
-                    alert('✅ Участник добавлен!');
-                    location.reload();
-                } else {
-                    alert('Ошибка: ' + (d.message || d.error || 'Не удалось добавить'));
-                }
-            });
-        }
+const addMemberSelect = document.getElementById('add-member-select');
+const addMemberBtn = document.getElementById('add-member-btn');
+
+if (addMemberSelect && addMemberBtn && addMemberSelect.options.length <= 1) {
+    addMemberBtn.disabled = true;
+}
+
+addMemberBtn?.addEventListener('click', function() {
+    const username = addMemberSelect?.value;
+    if (!username) {
+        alert('Выберите пользователя');
+        return;
     }
+    addMemberBtn.disabled = true;
+    fetch(urls.addMember, {
+        method: 'POST',
+        headers: {
+            'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value,
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ group_id: groupId, username: username })
+    })
+    .then(r => r.json())
+    .then(d => {
+        if (d.status === 'ok') {
+            alert('Участник добавлен!');
+            location.reload();
+        } else {
+            alert('Ошибка: ' + (d.message || d.error || 'Не удалось добавить'));
+            addMemberBtn.disabled = false;
+        }
+    })
+    .catch(() => {
+        alert('Ошибка сети');
+        addMemberBtn.disabled = false;
+    });
 });
 
 document.getElementById('messages-container').scrollTop = document.getElementById('messages-container').scrollHeight;
