@@ -7,12 +7,14 @@
 """
 
 import json
+from datetime import timedelta
 from pathlib import Path
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.test import TestCase
+from django.utils import timezone
 from django.urls import reverse
 
 from chat.models import Group, GroupMember, Message
@@ -137,6 +139,24 @@ class BoundedHistoryTests(TestCase):
         data = ajax.json()
         self.assertFalse(data['has_earlier'])
         self.assertIn('msg-000', data['html'])
+
+    def test_private_window_keeps_the_newer_direction(self):
+        from chat.utils.history import MESSAGES_PER_PAGE
+        old = timezone.now() - timedelta(hours=2)
+        Message.objects.create(
+            sender=self.user, receiver=self.peer, content='old-out')
+        Message.objects.filter(content='old-out').update(created_at=old)
+        base = timezone.now()
+        for index in range(MESSAGES_PER_PAGE):
+            message = Message.objects.create(
+                sender=self.peer, receiver=self.user, content=f'new-{index:02d}')
+            Message.objects.filter(id=message.id).update(
+                created_at=base + timedelta(seconds=index))
+
+        response = self.client.get(reverse('main'), {'user_id': self.peer.id})
+        self.assertEqual(len(response.context['messages']), MESSAGES_PER_PAGE)
+        self.assertNotContains(response, 'old-out')
+        self.assertContains(response, f'new-{MESSAGES_PER_PAGE - 1:02d}')
 
     def test_group_history_is_limited_and_loads_earlier(self):
         from chat.utils.history import MESSAGES_PER_PAGE

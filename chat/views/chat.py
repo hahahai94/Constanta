@@ -7,7 +7,7 @@ from django.template.loader import render_to_string
 
 from chat.models import Message
 from chat.utils.history import (
-    build_earlier_url, load_message_page, parse_before,
+    build_earlier_url, load_direct_page, parse_before,
 )
 from chat.utils.notifications import mark_conversation_read, message_unread_counts
 
@@ -99,13 +99,8 @@ def main_chat(request):
         active_user = get_object_or_404(User, id=user_id)
         active_chat_id = str(active_user.id)
         mark_conversation_read(user, f'direct:{active_user.id}')
-        history = Message.objects.filter(
-            Q(sender=user, receiver=active_user) |
-            Q(sender=active_user, receiver=user),
-            is_deleted=False,
-        )
-        messages, has_earlier = load_message_page(
-            history, parse_before(request.GET.get('before')))
+        messages, has_earlier = load_direct_page(
+            user, active_user, parse_before(request.GET.get('before')))
         earlier_url = build_earlier_url(request, messages, has_earlier)
 
         if request.headers.get('X-Requested-With') == 'XMLHttpRequest':

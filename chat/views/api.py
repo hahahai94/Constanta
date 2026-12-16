@@ -28,6 +28,7 @@ from chat.utils.notifications import (
     mark_conversation_read,
     notify_message_recipients,
 )
+from chat.utils.history import load_direct_after
 from chat.utils.uploads import (
     detect_attachment_type, image_preview_path, normalize_avatar, normalize_upload,
 )
@@ -668,12 +669,11 @@ def api_poll(request):
         except (ValueError, TypeError):
             return JsonResponse({'status': 'error', 'message': 'Неверный user_id'}, status=400)
         peer = get_object_or_404(User, id=user_id)
-        messages_qs = Message.objects.filter(
-            Q(sender=user, receiver=peer) | Q(sender=peer, receiver=user),
-            is_deleted=False,
-        ).order_by('created_at', 'id')
+        messages = load_direct_after(
+            user, peer, after_dt, after_id, POLL_MAX_MESSAGES)
         template_name = 'parts/message_list.html'
         conversation_key = f'direct:{peer.id}'
+        messages_qs = None
 
     elif group_id:
         try:
@@ -707,19 +707,20 @@ def api_poll(request):
     else:
         return JsonResponse({'status': 'error', 'message': 'Укажите user_id, group_id или channel_id'}, status=400)
 
-    if after_dt is not None:
-        if after_id is not None:
-            messages_qs = messages_qs.filter(
-                Q(created_at__gt=after_dt) |
-                Q(created_at=after_dt, id__gt=after_id)
-            )
-        else:
-            messages_qs = messages_qs.filter(created_at__gt=after_dt)
+    if messages_qs is not None:
+        if after_dt is not None:
+            if after_id is not None:
+                messages_qs = messages_qs.filter(
+                    Q(created_at__gt=after_dt) |
+                    Q(created_at=after_dt, id__gt=after_id)
+                )
+            else:
+                messages_qs = messages_qs.filter(created_at__gt=after_dt)
 
-    # Все выборки упорядочены по (created_at, id), поэтому ограничение
-    # отдаёт самые старые из новых, а курсор указывает на последнее отданное
-    # сообщение — клиент продолжит с него и ничего не потеряет.
-    messages = list(messages_qs[:POLL_MAX_MESSAGES])
+        # Все выборки упорядочены по (created_at, id), поэтому ограничение
+        # отдаёт самые старые из новых, а курсор указывает на последнее отданное
+        # сообщение — клиент продолжит с него и ничего не потеряет.
+        messages = list(messages_qs[:POLL_MAX_MESSAGES])
 
     last_message = messages[-1] if messages else None
     newest_cursor = _format_poll_cursor(last_message) if last_message else ''
