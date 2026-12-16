@@ -177,6 +177,18 @@ CACHES = {
     }
 }
 
+# Тесты не должны создавать и сносить базу приложения. При DATABASE_URL на MySQL
+# прогон шёл бы в test_constanta и требовал право CREATE у прикладного пользователя.
+if TESTING:
+    DATABASES['default'] = {
+        'ENGINE': 'django.db.backends.sqlite3',
+        'NAME': ':memory:',
+    }
+    CACHES['default'] = {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'LOCATION': 'constanta-tests',
+    }
+
 # Доверять заголовку X-Forwarded-For только если приложение реально стоит за прокси.
 # Иначе клиент может подделать IP и обойти IP-бан / rate-limit.
 USE_X_FORWARDED_FOR = env.bool('USE_X_FORWARDED_FOR', default=False)
