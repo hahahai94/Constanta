@@ -1,6 +1,8 @@
 from django.utils.dateparse import parse_datetime
 
-MESSAGES_PER_PAGE = 200
+# Короткое окно: страница не должна рисовать сотни пузырей разом.
+# Остальное подгружается кнопкой «Загрузить ещё».
+MESSAGES_PER_PAGE = 30
 MESSAGE_RELATED_FIELDS = ('sender', 'receiver', 'reply_to', 'reply_to__sender')
 
 

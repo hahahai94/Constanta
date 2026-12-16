@@ -1,6 +1,6 @@
 """Проверки интерфейса чата.
 
-Покрывают четыре изменения: переписка отдаётся целиком и прокручивается к
+Покрывают четыре изменения: на экране короткое окно истории и прокрутка к
 последнему сообщению, в списке чатов под ником появляется описание вложения,
 изображения открываются в полный экран и скачиваются, а превью в списке
 обновляется без перезагрузки страницы.
@@ -55,7 +55,7 @@ class MessagePreviewTextTests(TestCase):
 
 
 class WholeConversationTests(TestCase):
-    """Переписка показывается целиком, кнопки «Загрузить ещё» больше нет."""
+    """Длиннее окна история не рисуется целиком: сверху есть «Загрузить ещё»."""
 
     def setUp(self):
         self.user = User.objects.create_user(username='whole_user', password='123')
@@ -69,9 +69,10 @@ class WholeConversationTests(TestCase):
 
         response = self.client.get(reverse('main'), {'user_id': self.peer.id})
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.context['messages']), 35)
+        self.assertEqual(len(response.context['messages']), 30)
         self.assertContains(response, 'сообщение 34')
-        self.assertNotContains(response, 'Загрузить ещё')
+        self.assertNotContains(response, 'сообщение 0')
+        self.assertContains(response, 'Загрузить ещё')
 
     def test_all_group_messages_are_rendered(self):
         group = Group.objects.create(name='WholeGroup', owner=self.user)
@@ -81,8 +82,10 @@ class WholeConversationTests(TestCase):
 
         response = self.client.get(reverse('group_chat', args=[group.id]))
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.context['messages']), 35)
-        self.assertNotContains(response, 'Загрузить ещё')
+        self.assertEqual(len(response.context['messages']), 30)
+        self.assertContains(response, 'группа 34')
+        self.assertNotContains(response, 'группа 0')
+        self.assertContains(response, 'Загрузить ещё')
 
     def test_private_chat_script_is_loaded_once(self):
         response = self.client.get(reverse('main'), {'user_id': self.peer.id})
@@ -104,7 +107,7 @@ class WholeConversationTests(TestCase):
 
 
 class BoundedHistoryTests(TestCase):
-    """История ограничена 200 сообщениями, остальное — по кнопке (П-50)."""
+    """На экране короткое окно, остальное — по кнопке «Загрузить ещё»."""
 
     def setUp(self):
         self.user = User.objects.create_user(username='history_user', password='123')
@@ -112,15 +115,17 @@ class BoundedHistoryTests(TestCase):
         self.client.login(username='history_user', password='123')
 
     def test_private_history_is_limited_and_loads_earlier(self):
+        from chat.utils.history import MESSAGES_PER_PAGE
+        total = MESSAGES_PER_PAGE + 5
         Message.objects.bulk_create([
             Message(sender=self.peer, receiver=self.user, content=f'msg-{i:03d}')
-            for i in range(205)
+            for i in range(total)
         ])
 
         response = self.client.get(reverse('main'), {'user_id': self.peer.id})
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.context['messages']), 200)
-        self.assertContains(response, 'msg-204')
+        self.assertEqual(len(response.context['messages']), MESSAGES_PER_PAGE)
+        self.assertContains(response, f'msg-{total - 1:03d}')
         self.assertNotContains(response, 'msg-000')
         self.assertTrue(response.context['has_earlier'])
 
@@ -134,17 +139,19 @@ class BoundedHistoryTests(TestCase):
         self.assertIn('msg-000', data['html'])
 
     def test_group_history_is_limited_and_loads_earlier(self):
+        from chat.utils.history import MESSAGES_PER_PAGE
+        total = MESSAGES_PER_PAGE + 5
         group = Group.objects.create(name='HistoryGroup', owner=self.user)
         GroupMember.objects.create(group=group, user=self.user, role='owner')
         Message.objects.bulk_create([
             Message(sender=self.user, group=group, content=f'group-{i:03d}')
-            for i in range(205)
+            for i in range(total)
         ])
 
         response = self.client.get(reverse('group_chat', args=[group.id]))
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.context['messages']), 200)
-        self.assertContains(response, 'group-204')
+        self.assertEqual(len(response.context['messages']), MESSAGES_PER_PAGE)
+        self.assertContains(response, f'group-{total - 1:03d}')
         self.assertNotContains(response, 'group-000')
         self.assertTrue(response.context['has_earlier'])
 
