@@ -29,10 +29,15 @@
                 data-confirm="Удалить канал?">Удалить</button>
       </form>
       {% endif %}
-      {% if channel.owner != user %}
+      {% if membership and channel.owner != user %}
       <form method="post" action="{% url 'leave_channel' channel.id %}" class="d-inline">
         {% csrf_token %}
         <button class="btn btn-sm btn-outline-light rounded-pill px-3">Отписаться</button>
+      </form>
+      {% elif not membership %}
+      <form method="post" action="{% url 'join_channel' channel.id %}" class="d-inline">
+        {% csrf_token %}
+        <button class="btn btn-sm btn-light rounded-pill px-3">Подписаться</button>
       </form>
       {% endif %}
     </div>

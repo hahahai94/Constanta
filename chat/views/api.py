@@ -460,7 +460,7 @@ def api_remove_member(request):
 
 
 def _user_can_access_message(msg, user):
-    """Доступ к вложению: отправитель/получатель, участник группы или подписчик канала.
+    """Доступ к вложению: участник переписки, группы, подписчик или публичный канал.
 
     Удалённое сообщение недоступно никому, включая отправителя (П-20).
     """
@@ -470,8 +470,11 @@ def _user_can_access_message(msg, user):
         return True
     if msg.group_id and GroupMember.objects.filter(group_id=msg.group_id, user=user).exists():
         return True
-    if msg.channel_id and ChannelMember.objects.filter(channel_id=msg.channel_id, user=user).exists():
-        return True
+    if msg.channel_id:
+        if Channel.objects.filter(id=msg.channel_id, is_private=False).exists():
+            return True
+        if ChannelMember.objects.filter(channel_id=msg.channel_id, user=user).exists():
+            return True
     return False
 
 
@@ -652,6 +655,7 @@ def api_poll(request):
             return JsonResponse({'status': 'error', 'message': 'Неверный after'}, status=400)
 
     user = request.user
+    is_member = True
     user_id = request.GET.get('user_id')
     group_id = request.GET.get('group_id')
     channel_id = request.GET.get('channel_id')
@@ -691,7 +695,8 @@ def api_poll(request):
         except ValidationError:
             return JsonResponse(
                 {'status': 'error', 'message': 'Неверный channel_id'}, status=400)
-        if not ChannelMember.objects.filter(channel=channel, user=user).exists():
+        is_member = ChannelMember.objects.filter(channel=channel, user=user).exists()
+        if channel.is_private and not is_member:
             return JsonResponse({'status': 'error', 'message': 'Нет доступа'}, status=403)
         messages_qs = Message.objects.filter(
             channel=channel, is_deleted=False
@@ -732,8 +737,10 @@ def api_poll(request):
             'user': request.user,
         })
         # Пока чат открыт, его уведомления не должны копиться и показываться
-        # в других вкладках/на странице уведомлений.
-        mark_conversation_read(user, conversation_key)
+        # в других вкладках. Чужой публичный канал не помечаем: человек его
+        # только читает и не подписан.
+        if not (channel_id and not is_member):
+            mark_conversation_read(user, conversation_key)
 
     return JsonResponse({
         'html': html,
