@@ -1,0 +1,60 @@
+{% load status_tags %}
+<aside class="dialog-panel" id="dialog-panel" aria-label="Свойства диалога">
+    <div class="dialog-panel-head">
+        <h2 class="dialog-panel-title">О диалоге</h2>
+        <button type="button" class="dialog-panel-close" id="dialog-panel-close" aria-label="Закрыть свойства">
+            <i class="fa-solid fa-xmark"></i>
+        </button>
+    </div>
+    <div class="dialog-panel-body">
+        {% if active_user %}
+        <img src="{{ active_user.get_avatar_url }}" class="dialog-panel-avatar" alt="">
+        <h3 class="dialog-panel-name">{{ active_user.get_display_name }}</h3>
+        {% if active_user.nick %}
+        <p class="dialog-panel-handle">@{{ active_user.username }}</p>
+        {% endif %}
+        <p class="dialog-panel-status">{{ active_user|user_status }}</p>
+        <dl class="dialog-panel-facts">
+            <div>
+                <dt>Тип</dt>
+                <dd>Личный диалог</dd>
+            </div>
+            <div>
+                <dt>О себе</dt>
+                <dd>{{ active_user.bio|default:"Не заполнено"|linebreaksbr }}</dd>
+            </div>
+        </dl>
+        <a class="btn btn-sm btn-outline-primary rounded-pill" href="{% url 'public_profile' active_user.username %}">Открыть профиль</a>
+        {% elif group %}
+        <img src="{{ group.get_avatar_url }}" class="dialog-panel-avatar" alt="">
+        <h3 class="dialog-panel-name">{{ group.name }}</h3>
+        <dl class="dialog-panel-facts">
+            <div>
+                <dt>Тип</dt>
+                <dd>Группа</dd>
+            </div>
+            <div>
+                <dt>Описание</dt>
+                <dd>{{ group.description|default:"Нет описания"|linebreaksbr }}</dd>
+            </div>
+            <div>
+                <dt>Создана</dt>
+                <dd>{{ group.created_at|date:"d.m.Y" }}</dd>
+            </div>
+            <div>
+                <dt>Участники</dt>
+                <dd>{{ members|length }}</dd>
+            </div>
+        </dl>
+        <ul class="dialog-panel-members">
+            {% for member in members %}
+            <li>
+                <img src="{{ member.user.get_avatar_url }}" alt="">
+                <span class="dialog-panel-member-name">{{ member.user.get_display_name }}</span>
+                <span class="dialog-panel-member-role">{{ member.get_role_display }}</span>
+            </li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+    </div>
+</aside>

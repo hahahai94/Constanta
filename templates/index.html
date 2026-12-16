@@ -43,6 +43,10 @@
                 <h6 class="text-truncate">{{ active_user.get_display_name|default:active_user.username }}</h6>
                 <div class="chat-header-sub">{{ active_user|user_status }}</div>
             </div>
+            <button type="button" class="dialog-panel-btn ms-auto" id="dialog-panel-btn"
+                    aria-controls="dialog-panel" aria-expanded="true" title="Свойства диалога">
+                <i class="fa-solid fa-circle-info"></i>
+            </button>
         </div>
 
         <!-- Панель ответа -->
@@ -111,6 +115,9 @@
         </div>
         {% endif %}
     </div>
+    {% if active_user %}
+    {% include 'parts/dialog_panel.html' %}
+    {% endif %}
 </div>
 
 {% endblock %}

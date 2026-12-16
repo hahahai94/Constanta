@@ -91,6 +91,10 @@
                 <h6 class="text-truncate">{{ group.name }}</h6>
                 <div class="chat-header-sub">{{ members|length }} участников • Групповой чат</div>
             </div>
+            <button type="button" class="dialog-panel-btn ms-auto" id="dialog-panel-btn"
+                    aria-controls="dialog-panel" aria-expanded="true" title="Свойства диалога">
+                <i class="fa-solid fa-circle-info"></i>
+            </button>
         </div>
 
         <!-- Панель ответа -->
@@ -144,6 +148,7 @@
             <div id="emoji-picker"></div>
         </div>
     </div>
+    {% include 'parts/dialog_panel.html' %}
 </div>
 
 <div class="modal fade" id="settingsModal" tabindex="-1">

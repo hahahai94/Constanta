@@ -72,21 +72,84 @@
         if (sidebarToggle) sidebarToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
     }
 
+    var dialogPanel = document.getElementById('dialog-panel');
+    var dialogToggle = document.getElementById('dialog-panel-btn');
+    var dialogClose = document.getElementById('dialog-panel-close');
+    var chatWrapper = document.querySelector('.chat-wrapper');
+    var dialogWide = 1100;
+
+    function dialogIsWide() {
+        return window.innerWidth >= dialogWide;
+    }
+
+    function dialogIsOpen() {
+        if (!dialogPanel || !chatWrapper) return false;
+        if (dialogIsWide()) return !chatWrapper.classList.contains('dialog-panel-collapsed');
+        return dialogPanel.classList.contains('show');
+    }
+
+    function setDialog(open, persist) {
+        if (!dialogPanel || !chatWrapper) return;
+        if (dialogIsWide()) {
+            chatWrapper.classList.toggle('dialog-panel-collapsed', !open);
+            dialogPanel.classList.remove('show');
+        } else {
+            dialogPanel.classList.toggle('show', open);
+            if (open) setSidebar(false);
+            var leftOpen = sidebar && sidebar.classList.contains('show');
+            if (sidebarOverlay) sidebarOverlay.classList.toggle('show', open || leftOpen);
+        }
+        if (dialogToggle) dialogToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (persist) {
+            try { localStorage.setItem('constanta-dialog-panel', open ? 'open' : 'closed'); } catch (e) {}
+        }
+    }
+
+    function storedDialog() {
+        try { return localStorage.getItem('constanta-dialog-panel'); } catch (e) { return null; }
+    }
+
+    if (dialogPanel) {
+        setDialog(dialogIsWide() && storedDialog() !== 'closed', false);
+    }
+
     if (sidebarToggle) {
         sidebarToggle.addEventListener('click', function(event) {
             event.stopPropagation();
-            setSidebar(!sidebar.classList.contains('show'));
+            var open = !sidebar.classList.contains('show');
+            if (open && dialogPanel && !dialogIsWide()) setDialog(false, false);
+            setSidebar(open);
         });
     }
+    if (dialogToggle) {
+        dialogToggle.addEventListener('click', function(event) {
+            event.stopPropagation();
+            setDialog(!dialogIsOpen(), true);
+        });
+    }
+    if (dialogClose) {
+        dialogClose.addEventListener('click', function() { setDialog(false, true); });
+    }
     if (sidebarOverlay) {
-        sidebarOverlay.addEventListener('click', function() { setSidebar(false); });
+        sidebarOverlay.addEventListener('click', function() {
+            setSidebar(false);
+            if (dialogPanel && dialogPanel.classList.contains('show')) setDialog(false, true);
+        });
     }
     document.addEventListener('keydown', function(event) {
-        if (event.key === 'Escape') setSidebar(false);
+        if (event.key !== 'Escape') return;
+        setSidebar(false);
+        if (dialogPanel && dialogPanel.classList.contains('show')) setDialog(false, true);
     });
-    // при переходе к широкому экрану панель должна вернуться в обычное состояние
+    // при переходе к широкому экрану выдвижные панели возвращаются на место
     window.addEventListener('resize', function() {
         if (window.innerWidth > 768) setSidebar(false);
+        if (!dialogPanel) return;
+        dialogPanel.classList.remove('show');
+        if (sidebarOverlay && !(sidebar && sidebar.classList.contains('show'))) {
+            sidebarOverlay.classList.remove('show');
+        }
+        setDialog(dialogIsWide() && storedDialog() !== 'closed', false);
     });
 
     // ===== Просмотр изображения в полный экран =====
