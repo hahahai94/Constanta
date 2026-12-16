@@ -35,7 +35,7 @@ def load_direct_page(user, peer, before=None, limit=MESSAGES_PER_PAGE):
             queryset = queryset.filter(created_at__lt=before)
         return list(
             queryset.select_related(*MESSAGE_RELATED_FIELDS)
-            .order_by('-created_at', '-id')[:limit + 1]
+            .order_by('-created_at')[:limit + 1]
         )
 
     pool = side(user, peer) + side(peer, user)
