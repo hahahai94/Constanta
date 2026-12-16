@@ -149,10 +149,16 @@ class NotificationAggregationTests(TestCase):
             reverse('notifications_poll'), {'since': cursor})
         data = response.json()
         self.assertEqual(len(data['events']), 1)
+        event = data['events'][0]
         self.assertEqual(
-            data['events'][0]['conversation_key'],
+            event['conversation_key'],
             f'direct:{self.sender.id}',
         )
+        # Контракт с static/js/notifications.js: id/type/unread_count/cursor.
+        self.assertTrue(event['id'])
+        self.assertEqual(event['type'], 'message')
+        self.assertEqual(event['unread_count'], 1)
+        self.assertIn('cursor', data)
         self.assertEqual(data['unread_messages_count'], 1)
 
     def test_deleting_message_reduces_unread_count(self):

@@ -37,7 +37,7 @@
     // ===== CSRF =====
     // Токен берётся из meta-тега в base.html: раньше он читался только из
     // скрытого поля формы, которого нет на страницах без форм, поэтому
-    // heartbeat молча получал 403 (problems.md, П-38).
+    // heartbeat молча получал 403.
     function getCSRFToken() {
         var meta = document.querySelector('meta[name="csrf-token"]');
         if (meta && meta.content) return meta.content;

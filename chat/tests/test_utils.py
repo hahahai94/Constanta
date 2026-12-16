@@ -165,7 +165,7 @@ class RateLimitTests(TestCase):
         cache.clear()
 
     def test_rate_limit_decorator_blocks_excess(self):
-        from chat.utils import rate_limit
+        from users.ratelimit import rate_limit
         from django.http import HttpResponse
 
         call_count = [0]
@@ -195,7 +195,7 @@ class RateLimitTests(TestCase):
 
     def test_rate_limit_applies_to_get(self):
         """П-6: GET больше не исключается — иначе лимит на `api_poll` не работал."""
-        from chat.utils import rate_limit
+        from users.ratelimit import rate_limit
         from django.http import HttpResponse
 
         call_count = [0]
@@ -218,7 +218,7 @@ class RateLimitTests(TestCase):
 
     def test_rate_limit_key_ignores_path(self):
         """П-6: ключ не включает путь, иначе лимит обходится сменой UUID."""
-        from chat.utils import rate_limit
+        from users.ratelimit import rate_limit
         from django.http import HttpRequest, HttpResponse
 
         call_count = [0]
@@ -253,7 +253,7 @@ class RateLimitTests(TestCase):
         """П-54: общий IP (NAT) не должен расходовать чужой лимит."""
         from types import SimpleNamespace
         from django.http import HttpRequest, HttpResponse
-        from chat.utils import rate_limit
+        from users.ratelimit import rate_limit
 
         @rate_limit('test_user_limit', limit=1, period=10)
         def my_view(request):

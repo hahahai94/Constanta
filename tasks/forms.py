@@ -2,7 +2,7 @@
 
 Раньше вьюхи читали `request.POST` напрямую, поэтому `max_length` у `name` и
 `title` не проверялся: Django не применяет его при `save()`, и произвольная
-длина сохранялась на SQLite, но падала бы на PostgreSQL (problems.md, П-19).
+длина сохранялась на SQLite, но падала бы на PostgreSQL.
 """
 
 from django import forms

@@ -16,7 +16,7 @@
 - [x] **`int(user_id)` мог дать 500** — невалидный `user_id` возвращает 400
 - [x] Обход `CustomAuthBackend` — `auth_view` использует `AUTHENTICATION_BACKENDS[0]`, неактивные не входят
 - [x] Дублирование `_file_hash()` / `generate_file_hash()` — оставлена одна реализация в `chat/utils/file_hash.py`
-- [x] `GroupForm` и `GroupEditForm` объединены
+- [x] Неиспользуемые формы (`GroupForm`, `GroupEditForm`, `MessageForm`, `ChangeMemberRoleForm`) удалены; осталась `AddMemberForm`
 - [x] Мёртвые шаблоны `group_create.html` / `group_edit.html` удалены
 - [x] `password_done` — `change_password` редиректит на `password_done`
 - [x] `STATICFILES_DIRS` определяется один раз
@@ -32,7 +32,7 @@
 
 ## 4. Рефакторинг: остальное
 - [x] `chat/models.py` → пакет `chat/models/` (`message.py`, `channel.py`, `group.py`)
-- [x] `chat/utils.py` → пакет `chat/utils/` (`file_hash.py`, `mentions.py`, `notifications.py`, `rate_limit.py`)
+- [x] `chat/utils.py` → пакет `chat/utils/` (`file_hash.py`, `mentions.py`, `names.py`, `uploads.py`); rate-limit переехал в `users/ratelimit/`
 - [ ] Вынести оставшиеся CSS/JS из шаблонов в `static/css/` и `static/js/` (сейчас часть JS инлайн)
 - [x] Общие HTML-блоки вынесены в `templates/parts/`
 

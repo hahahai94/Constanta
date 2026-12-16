@@ -39,8 +39,12 @@
     }
 
     function showToast(event) {
-        if (!toastContainer || !event || shownIds.has(event.id)) return;
-        shownIds.add(event.id);
+        if (!toastContainer || !event) return;
+        // Новое сообщение в том же чате обновляет ту же запись уведомления
+        // (id тот же), но увеличивает счётчик — ключ учитывает и его.
+        const toastKey = String(event.id) + ':' + String(event.unread_count || 0);
+        if (shownIds.has(toastKey)) return;
+        shownIds.add(toastKey);
         if (shownIds.size > 200) {
             const first = shownIds.values().next().value;
             shownIds.delete(first);
@@ -118,7 +122,7 @@
             .then(function (r) { return r.ok ? r.json() : null; })
             .then(function (data) {
                 if (!data) return;
-                if (data.server_time) since = data.server_time;
+                if (data.cursor) since = data.cursor;
                 updateBadge(notifBadge, data.unread_notifications_count);
                 updateBadge(chatBadge, data.unread_messages_count);
 
@@ -129,7 +133,8 @@
                         return;
                     }
                     showToast(ev);
-                    if (ev.type === 'message' || ev.type === 'mention') {
+                    if (ev.type === 'message' || ev.type === 'mention' ||
+                            ev.type === 'group_add') {
                         hasChatChanges = true;
                     }
                 });

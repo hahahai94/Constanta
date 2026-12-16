@@ -59,7 +59,7 @@ cp .env.example .env
 - `ALLOWED_HOSTS` — список хостов через запятую
 - `DATABASE_URL` — строка подключения к БД (по умолчанию `sqlite:///db.sqlite3`)
 
-Дополнительные (см. `.env.example` и `Constanta/settings.py`): `CSRF_TRUSTED_ORIGINS`, `CORS_ALLOWED_ORIGINS`, `CACHE_BACKEND`, `CACHE_LOCATION`, `USE_X_FORWARDED_FOR`, `TIMEZONE`, `LANGUAGE_CODE`.
+Дополнительные (см. `.env.example` и `Constanta/settings.py`): `CSRF_TRUSTED_ORIGINS`, `CORS_ALLOWED_ORIGINS`, `CACHE_BACKEND`, `CACHE_LOCATION`, `USE_X_FORWARDED_FOR`, `USE_X_FORWARDED_PROTO`, `TRUSTED_PROXIES`, `TIME_ZONE`, `LANGUAGE_CODE`.
 
 ### 4. Инициализация БД и запуск
 
@@ -91,9 +91,9 @@ python manage.py test
       add_header Content-Disposition inline;
   }
   ```
-- **Осторожно с HTTPS-редиректом**: если после включения `SECURE_SSL_REDIRECT` браузер зацикливается, значит прокси не проставляет `X-Forwarded-Proto`. В этом случае либо настройте прокси (`proxy_set_header X-Forwarded-Proto $scheme;`), либо выставьте `USE_X_FORWARDED_PROTO=False` или `SECURE_SSL_REDIRECT=False`.
+- **Осторожно с HTTPS-редиректом**: если после включения `SECURE_SSL_REDIRECT` браузер зацикливается, значит прокси не проставляет `X-Forwarded-Proto`. В этом случае либо настройте прокси (`proxy_set_header X-Forwarded-Proto $scheme;`) и включите `USE_X_FORWARDED_PROTO=True` (заголовок принимается только от адресов из `TRUSTED_PROXIES`), либо выставьте `SECURE_SSL_REDIRECT=False` для локального запуска.
 - **Rate-limit / кеш**: по умолчанию используется файловый кэш (`CACHE_LOCATION`, по умолчанию `.cache/` в корне проекта) — общий для воркеров на одном хосте. Для нескольких хостов задайте `CACHE_BACKEND` (например, `django_redis.cache.RedisCache`) и `CACHE_LOCATION`.
-- **Индекс пакетов**: в `pyproject.toml` по умолчанию прописано зеркало Tsinghua — обращение к `pypi.org` из текущей сети не проходит, иначе `uv lock` падает. Если сеть позволяет, верните официальный индекс: `UV_DEFAULT_INDEX=https://pypi.org/simple uv lock && uv sync`, после чего удалите блок `[[tool.uv.index]]`.
+- **Индекс пакетов**: используется официальный PyPI (`uv sync` / `uv lock`).
 - Секретный путь админки можно изменить через переменную `ADMIN_URL`.
 
 ## Функциональность
@@ -109,4 +109,4 @@ python manage.py test
 - Сквозное шифрование (E2EE)
 - Голосовые и видеозвонки
 - Кастомные темы оформления и тёмный режим
-- Перевод реального времени на WebSocket (ASGI уже настроен)
+- Перевод обновлений в реальном времени на WebSocket (сейчас используется HTTP-polling)

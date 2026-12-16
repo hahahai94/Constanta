@@ -23,7 +23,7 @@ def build_chat_list(user):
     ).order_by('-created_at')
 
     # Удалённые сообщения не должны ни создавать чат, ни попадать в превью
-    # списка слева (problems.md, П-20).
+    # списка слева.
     chat_users = User.objects.filter(
         Q(sent_messages__receiver=user, sent_messages__is_deleted=False) |
         Q(received_messages__sender=user, received_messages__is_deleted=False)

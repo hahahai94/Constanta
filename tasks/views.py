@@ -39,7 +39,7 @@ def _parse_task_id(raw_value):
 @login_required
 def task_lists(request):
     # Аннотации вместо счётчиков по строкам: раньше на каждый список уходило
-    # несколько COUNT-запросов (problems.md, П-18).
+    # несколько COUNT-запросов.
     # Сортировка задана явно: без неё пагинация аннотированного набора даёт
     # нестабильные страницы — запись может попасть на две или пропасть (П-82).
     lists = TaskList.objects.filter(owner=request.user).annotate(

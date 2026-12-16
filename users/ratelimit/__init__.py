@@ -2,7 +2,7 @@
 
 Счётчики живут в общем кеше (см. ``CACHES`` в настройках). Ключ **не**
 включает ``request.path``: путь содержит UUID ресурса, поэтому прежний лимит
-на ``api_channel_post`` обходился созданием новых каналов (problems.md, П-6).
+на ``api_channel_post`` обходился созданием новых каналов.
 
 Учёт ведётся атомарно через ``cache.add`` + ``cache.incr``: пара get/set
 позволяла параллельным запросам прочитать одно и то же значение и всем
@@ -14,21 +14,7 @@ from functools import wraps
 from django.core.cache import cache
 from django.http import HttpResponse, JsonResponse
 
-try:
-    from users.utils import get_client_ip
-except ImportError:
-    # Fallback для случаев, когда users.utils еще не импортирован
-    from django.core.cache import cache
-    from django.http import HttpResponse, JsonResponse
-    from django.utils.deprecation import MiddlewareMixin
-
-    def get_client_ip(request):
-        x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
-        if x_forwarded_for:
-            ip = x_forwarded_for.split(',')[0]
-        else:
-            ip = request.META.get('REMOTE_ADDR')
-        return ip
+from users.utils import get_client_ip
 
 RATE_LIMIT_PREFIX = 'ratelimit'
 
@@ -41,7 +27,7 @@ def peek(key, limit):
     """Возвращает ``True``, если попытка ещё укладывается в лимит.
 
     Счётчик не увеличивается — нужно, чтобы учитывать только неудачные
-    попытки (problems.md, П-7).
+    попытки.
     """
     return cache.get(_cache_key(key), 0) < limit
 
@@ -86,7 +72,7 @@ def rate_limit(key_prefix, limit=30, period=60, on_limited=None, methods=None):
 
     По умолчанию лимит применяется ко **всем** методам, включая GET.
     Если передан ``methods`` (например, ``('POST',)``), счётчик тикает
-    только на указанных HTTP-методах (problems.md, П-78).
+    только на указанных HTTP-методах.
 
     ``on_limited`` позволяет вернуть ответ, подходящий для HTML-формы;
     по умолчанию отдаётся JSON.

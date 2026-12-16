@@ -191,6 +191,16 @@ class ChannelViewTests(TestCase):
         self.channel.refresh_from_db()
         self.assertEqual(self.channel.name, 'Updates')
 
+    def test_edit_channel_rejects_long_description(self):
+        self.channel.description = 'old'
+        self.channel.save(update_fields=['description'])
+        response = self.client.post(reverse('edit_channel', args=[self.channel.id]), {
+            'name': 'Updates', 'description': 'x' * 1001,
+        })
+        self.assertRedirects(response, reverse('channel_view', args=[self.channel.id]))
+        self.channel.refresh_from_db()
+        self.assertEqual(self.channel.description, 'old')
+
     def test_edit_channel_replaces_old_avatar_file(self):
         import os
         from chat.tests.factories import image_upload

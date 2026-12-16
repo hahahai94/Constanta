@@ -3,6 +3,7 @@ import os
 import json
 import logging
 import re
+import uuid
 from urllib.parse import quote
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
@@ -17,8 +18,10 @@ from django.utils.dateparse import parse_datetime
 from django.views.decorators.cache import never_cache
 from chat.models import Group, Message, GroupMember, Channel, ChannelMember
 from chat.utils import (
-    create_notification, normalize_conversation_name, parse_mentions, rate_limit,
+    create_notification, normalize_conversation_name, normalize_description,
+    parse_mentions,
 )
+from users.ratelimit import rate_limit
 from chat.utils.notifications import (
     adjust_notifications_after_message_delete,
     conversation_key_for_message,
@@ -31,7 +34,7 @@ logger = logging.getLogger(__name__)
 User = get_user_model()
 
 # Сколько новых сообщений отдавать за один опрос. Без ограничения запрос без
-# курсора выгружал все сообщения группы или канала (problems.md, П-6).
+# курсора выгружал все сообщения группы или канала.
 POLL_MAX_MESSAGES = 200
 
 # Логика определения типа переехала в chat/utils/uploads.py; алиас сохранён,
@@ -39,12 +42,43 @@ POLL_MAX_MESSAGES = 200
 _detect_attachment_type = detect_attachment_type
 
 
+def _format_poll_cursor(message):
+    """Курсор polling: метка времени и UUID для однозначного порядка.
+
+    Одна только метка времени не различает сообщения, созданные в одну и ту
+    же микросекунду; UUID в составе курсора служит tie-breaker'ом.
+    """
+    return f'{message.created_at.isoformat()}|{message.id}'
+
+
+def _parse_poll_cursor(raw):
+    """Возвращает ``(created_at, message_id)``.
+
+    Старый формат без ``|id`` тоже принимается — тогда id равен ``None`` и
+    сравнение идёт только по времени. Бросает ``ValueError`` при мусоре.
+    """
+    timestamp_part, separator, id_part = raw.partition('|')
+    after_dt = parse_datetime(timestamp_part)
+    if after_dt is None:
+        raise ValueError('invalid cursor timestamp')
+    if timezone.is_naive(after_dt):
+        after_dt = timezone.make_aware(after_dt)
+
+    after_id = None
+    if separator:
+        try:
+            after_id = uuid.UUID(id_part)
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ValueError('invalid cursor id') from exc
+    return after_dt, after_id
+
+
 def _validate_attachment(attachment):
     """Проверяет вложение и нормализует его расширение.
 
     Изображения проверяются целиком через Pillow, а расширение сохранённого
     файла всегда выводится из содержимого, а не из имени, присланного
-    клиентом (problems.md, П-3).
+    клиентом.
 
     Возвращает ``(attachment_type, original_name, None)`` при успехе или
     ``(None, None, JsonResponse)`` при ошибке.
@@ -171,7 +205,7 @@ def send_message(request):
                 return JsonResponse({'status': 'error', 'message': 'Не в группе'}, status=403)
             if membership.role == 'muted':
                 # Роль «Заблокирован» объявлена в модели, но раньше проверялось
-                # только наличие членства (problems.md, П-12).
+                # только наличие членства.
                 return JsonResponse(
                     {'status': 'error', 'message': 'Вы заблокированы в этой группе'},
                     status=403,
@@ -234,7 +268,7 @@ def send_message(request):
             'status': 'ok',
             'html': html,
             'message_id': msg.id,
-            'cursor': msg.created_at.isoformat(),
+            'cursor': _format_poll_cursor(msg),
             # Превью для списка чатов: обновляется без перезагрузки страницы.
             'preview': msg.preview_text,
             'peer_id': receiver.id if receiver is not None else None,
@@ -261,18 +295,12 @@ def api_update_group(request, group_id):
 
     try:
         name = normalize_conversation_name(request.POST.get('name', ''))
+        description = normalize_description(request.POST.get('description', ''))
     except ValidationError as exc:
         return JsonResponse(
             {'status': 'error', 'message': exc.messages[0]}, status=400)
 
     try:
-        description = request.POST.get('description', '').strip()
-
-        # П-69: ограничение длины описания группы и канала (1000 символов)
-        max_description_length = getattr(settings, 'MAX_DESCRIPTION_LENGTH', 1000)
-        if len(description) > max_description_length:
-            raise ValidationError(f'Описание не может превышать {max_description_length} символов')
-
         group.name = name
         group.description = description
 
@@ -282,7 +310,7 @@ def api_update_group(request, group_id):
 
         if 'avatar' in request.FILES:
             # Сначала проверяем новый файл: иначе при ошибке уже потеряли бы
-            # старый аватар (problems.md, П-3).
+            # старый аватар.
             try:
                 normalize_avatar(request.FILES['avatar'])
             except ValidationError as exc:
@@ -371,7 +399,7 @@ def api_set_role(request):
 
         # Роль проверяется по модели: `choices` — валидация формы, а не
         # ограничение БД, поэтому раньше можно было записать что угодно,
-        # включая 'owner' (problems.md, П-13).
+        # включая 'owner'.
         allowed_roles = [
             value for value, _ in GroupMember.ROLE_CHOICES if value != 'owner'
         ]
@@ -452,7 +480,7 @@ def delete_message(request, message_id):
 
     Поле `is_deleted` существовало с самого начала, но не выставлялось нигде,
     а в выборках уже стояли фильтры — то есть удаление сообщений отсутствовало
-    как функция (problems.md, П-20).
+    как функция.
     """
     if request.method != 'POST':
         return JsonResponse({'status': 'error', 'message': 'Только POST'}, status=405)
@@ -575,7 +603,7 @@ def api_channel_post(request, channel_id):
             ChannelMember.objects.filter(channel_id=channel.id).values_list(
                 'user_id', flat=True),
         )
-        return JsonResponse({'status': 'ok', 'cursor': msg.created_at.isoformat()})
+        return JsonResponse({'status': 'ok', 'cursor': _format_poll_cursor(msg)})
     except Exception:
         logger.exception('Failed to create channel post')
         return JsonResponse({'status': 'error', 'message': 'Ошибка сервера'}, status=500)
@@ -587,9 +615,9 @@ def api_channel_post(request, channel_id):
 def api_poll(request):
     """Получение новых сообщений (созданных после курсора `after`) — для автообновления.
 
-    Курсор — ISO-8601 метка времени `created_at` последнего известного сообщения.
-    Так как `Message.id` — UUID, а не автоинкремент, сравнение по времени корректно
-    упорядочивает сообщения и не зависит от порядка создания UUID.
+    Курсор — ISO-8601 метка времени `created_at` последнего известного
+    сообщения и его UUID через `|`. Время упорядочивает сообщения, а UUID
+    разрешает совпадение меток времени (создание в одну микросекунду).
 
     Лимит поднят до 300/мин: клиент опрашивает эндпоинт раз в секунду, то
     есть ~60 запросов в минуту на вкладку, и прежние 30/60 заблокировали бы
@@ -602,12 +630,12 @@ def api_poll(request):
 
     after_raw = request.GET.get('after')
     after_dt = None
+    after_id = None
     if after_raw:
-        after_dt = parse_datetime(after_raw)
-        if after_dt is None:
+        try:
+            after_dt, after_id = _parse_poll_cursor(after_raw)
+        except ValueError:
             return JsonResponse({'status': 'error', 'message': 'Неверный after'}, status=400)
-        if timezone.is_naive(after_dt):
-            after_dt = timezone.make_aware(after_dt)
 
     user = request.user
     user_id = request.GET.get('user_id')
@@ -625,7 +653,7 @@ def api_poll(request):
         messages_qs = Message.objects.filter(
             Q(sender=user, receiver=peer) | Q(sender=peer, receiver=user),
             is_deleted=False,
-        ).order_by('created_at')
+        ).order_by('created_at', 'id')
         template_name = 'parts/message_list.html'
         conversation_key = f'direct:{peer.id}'
 
@@ -639,7 +667,7 @@ def api_poll(request):
             return JsonResponse({'status': 'error', 'message': 'Нет доступа'}, status=403)
         messages_qs = Message.objects.filter(
             group=group, is_deleted=False
-        ).order_by('created_at')
+        ).order_by('created_at', 'id')
         template_name = 'parts/group_message_list.html'
         conversation_key = f'group:{group.id}'
 
@@ -653,7 +681,7 @@ def api_poll(request):
             return JsonResponse({'status': 'error', 'message': 'Нет доступа'}, status=403)
         messages_qs = Message.objects.filter(
             channel=channel, is_deleted=False
-        ).order_by('created_at')
+        ).order_by('created_at', 'id')
         template_name = 'parts/channel_post_list.html'
         conversation_key = f'channel:{channel.id}'
 
@@ -661,15 +689,21 @@ def api_poll(request):
         return JsonResponse({'status': 'error', 'message': 'Укажите user_id, group_id или channel_id'}, status=400)
 
     if after_dt is not None:
-        messages_qs = messages_qs.filter(created_at__gt=after_dt)
+        if after_id is not None:
+            messages_qs = messages_qs.filter(
+                Q(created_at__gt=after_dt) |
+                Q(created_at=after_dt, id__gt=after_id)
+            )
+        else:
+            messages_qs = messages_qs.filter(created_at__gt=after_dt)
 
-    # Все выборки упорядочены по возрастанию `created_at`, поэтому ограничение
+    # Все выборки упорядочены по (created_at, id), поэтому ограничение
     # отдаёт самые старые из новых, а курсор указывает на последнее отданное
     # сообщение — клиент продолжит с него и ничего не потеряет.
     messages = list(messages_qs[:POLL_MAX_MESSAGES])
 
-    newest = max((m.created_at for m in messages), default=None)
     last_message = messages[-1] if messages else None
+    newest_cursor = _format_poll_cursor(last_message) if last_message else ''
 
     # При опросе раз в секунду пустой ответ приходит гораздо чаще, чем
     # сообщения, поэтому шаблон и лишние UPDATE-запросы выполняем только
@@ -692,5 +726,5 @@ def api_poll(request):
         'preview': last_message.preview_text if last_message else '',
         'peer_id': peer.id if user_id else None,
         'count': len(messages),
-        'cursor': newest.isoformat() if newest else (after_raw or ''),
+        'cursor': newest_cursor or after_raw or '',
     })

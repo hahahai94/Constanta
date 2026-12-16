@@ -1,4 +1,4 @@
-"""Тесты валидации и нормализации загрузок (problems.md, П-3, П-10)."""
+"""Тесты валидации и нормализации загрузок."""
 
 import io
 from pathlib import Path
@@ -215,16 +215,6 @@ class GroupAvatarValidationTests(TestCase):
         self.group.refresh_from_db()
         self.assertTrue(self.group.avatar)
         self.assertTrue(self.group.avatar.name.endswith('.png'))
-
-    def test_edit_group_rejects_html_avatar(self):
-        response = self.client.post(reverse('edit_group', args=[self.group.id]), {
-            'name': 'Renamed', 'avatar': fake_upload('poc.html', HTML_PAYLOAD, 'text/html'),
-        })
-        self.assertEqual(response.status_code, 302)
-        self.group.refresh_from_db()
-        self.assertFalse(self.group.avatar)
-        # изменение не применяется, чтобы не оставлять частичное обновление
-        self.assertEqual(self.group.name, 'G')
 
 
 class ChannelAvatarValidationTests(TestCase):

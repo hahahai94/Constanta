@@ -23,7 +23,7 @@ dev = [
 # оно отдаёт 403 Forbidden на часть пакетов (django-cors-headers и др.).
 
 # Конфигурация покрытия. Раньше её не было вовсе: отчёт собирался без
-# `source`, без ветвлений и устаревал (problems.md, П-15).
+# `source`, без ветвлений и устаревал.
 [tool.coverage.run]
 branch = true
 source = ["chat", "users", "tasks", "Constanta"]

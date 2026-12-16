@@ -1,4 +1,4 @@
-"""Тесты подсистемы бана пользователей (problems.md, П-4) и её аудита (П-5).
+"""Тесты подсистемы бана пользователей и её аудита (П-5).
 
 До исправления `banned_at` не проверялся нигде: забаненный пользователь и
 входил, и продолжал работать, а сам бан нельзя было выставить даже из админки.
@@ -41,7 +41,7 @@ class BanEnforcementTests(TestCase):
 
         `django.contrib.auth.backends.ModelBackend` использует собственную
         `user_can_authenticate` и не знает про `banned_at`, поэтому его наличие
-        в списке полностью отменяло бан (problems.md, П-4).
+        в списке полностью отменяло бан.
         """
         from django.conf import settings
         from django.contrib.auth import load_backend
@@ -189,7 +189,7 @@ class UserAdminAuditTests(TestCase):
     def test_profile_edit_is_logged(self):
         response = self.client.post(f'/admin/users/user/{self.target.pk}/change/', {
             'username': 'edit_target',
-            'nick': 'Изменённый',
+            'nick': 'changed_nick',
             'is_active': 'on',
         })
         self.assertEqual(response.status_code, 302)

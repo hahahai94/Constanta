@@ -8,7 +8,10 @@ from django.conf import settings
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 from chat.models import Channel, ChannelMember, Message
-from chat.utils import html_429, normalize_conversation_name, rate_limit
+from chat.utils import (
+    normalize_conversation_name, normalize_description,
+)
+from users.ratelimit import html_429, rate_limit
 from chat.utils.notifications import mark_conversation_read, message_unread_counts
 from chat.utils.uploads import normalize_avatar
 
@@ -22,7 +25,7 @@ def channel_list(request):
     """Список каналов пользователя.
 
     Списки ограничены: раньше страница рендерила все подписки и все публичные
-    каналы разом (problems.md, П-28).
+    каналы разом.
     """
     memberships = ChannelMember.objects.filter(
         user=request.user
@@ -117,6 +120,8 @@ def edit_channel(request, channel_id):
         try:
             name = normalize_conversation_name(
                 request.POST.get('name', channel.name))
+            description = normalize_description(
+                request.POST.get('description', channel.description))
         except ValidationError as exc:
             messages.error(request, f'{exc.messages[0]}')
             return redirect('channel_view', channel_id=channel_id)
@@ -126,7 +131,7 @@ def edit_channel(request, channel_id):
         old_avatar_storage = old_avatar.storage if old_avatar else None
         avatar = request.FILES.get('avatar')
         if avatar:
-            # Проверяем до применения изменений (problems.md, П-3).
+            # Проверяем до применения изменений.
             try:
                 normalize_avatar(avatar)
             except ValidationError as exc:
@@ -135,7 +140,7 @@ def edit_channel(request, channel_id):
                 return redirect('channel_view', channel_id=channel_id)
 
         channel.name = name
-        channel.description = request.POST.get('description', channel.description).strip()
+        channel.description = description
         channel.is_private = request.POST.get('is_private') == '1'
         if avatar:
             channel.avatar = avatar
@@ -171,7 +176,7 @@ def delete_channel(request, channel_id):
 @login_required
 @require_POST
 def join_channel(request, channel_id):
-    """Подписка на публичный канал. Только POST (problems.md, П-9)."""
+    """Подписка на публичный канал. Только POST."""
     channel = get_object_or_404(Channel, id=channel_id)
     if channel.is_private:
         messages.error(request, 'Это приватный канал — подписка только по приглашению')
@@ -189,7 +194,7 @@ def join_channel(request, channel_id):
 @login_required
 @require_POST
 def leave_channel(request, channel_id):
-    """Отписка от канала. Только POST (problems.md, П-9)."""
+    """Отписка от канала. Только POST."""
     channel = get_object_or_404(Channel, id=channel_id)
     if channel.owner == request.user:
         messages.error(request, 'Владелец не может отписаться')

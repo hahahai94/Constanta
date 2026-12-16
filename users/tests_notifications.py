@@ -1,4 +1,4 @@
-"""Тесты уведомлений: создание, список, отметка прочтения (problems.md, П-29)."""
+"""Тесты уведомлений: создание, список, отметка прочтения."""
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase

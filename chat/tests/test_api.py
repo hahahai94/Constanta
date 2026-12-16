@@ -522,7 +522,8 @@ class PollAPITests(TestCase):
         self.assertEqual(data['count'], 1)
         self.assertIn('second', data['html'])
         self.assertNotIn('first', data['html'])
-        self.assertEqual(parse_datetime(data['cursor']), m2.created_at)
+        self.assertEqual(parse_datetime(data['cursor'].split('|')[0]), m2.created_at)
+        self.assertEqual(data['cursor'].split('|')[1], str(m2.id))
 
     def test_poll_group_after_cursor(self):
         group = Group.objects.create(name='PollGroup', owner=self.a)
@@ -537,7 +538,25 @@ class PollAPITests(TestCase):
         self.assertEqual(data['count'], 2)
         self.assertIn('g2', data['html'])
         self.assertIn('g3', data['html'])
-        self.assertEqual(parse_datetime(data['cursor']), m3.created_at)
+        self.assertEqual(parse_datetime(data['cursor'].split('|')[0]), m3.created_at)
+
+    def test_poll_same_timestamp_uses_id_tiebreaker(self):
+        from django.utils import timezone
+        channel = Channel.objects.create(name='TieChannel', owner=self.a)
+        ChannelMember.objects.create(channel=channel, user=self.a, role='owner')
+        m1 = Message.objects.create(sender=self.a, channel=channel, content='first')
+        m2 = Message.objects.create(sender=self.a, channel=channel, content='second')
+        stamp = timezone.now()
+        Message.objects.filter(pk__in=[m1.pk, m2.pk]).update(created_at=stamp)
+        first, second = sorted([m1, m2], key=lambda m: str(m.id))
+
+        cursor = f'{stamp.isoformat()}|{first.id}'
+        response = self.client.get(
+            '/api/poll/', {'after': cursor, 'channel_id': channel.id})
+        data = json.loads(response.content)
+        self.assertEqual(data['count'], 1)
+        self.assertIn(str(second.id), data['html'])
+        self.assertNotIn(str(first.id), data['html'])
 
     def test_poll_channel_no_duplicates(self):
         channel = Channel.objects.create(name='PollChannel', owner=self.a)
@@ -553,7 +572,7 @@ class PollAPITests(TestCase):
         # внутри случайных UUID и делают проверку по подстроке флаки
         self.assertIn(str(m2.id), data['html'])
         self.assertNotIn(str(m1.id), data['html'])
-        self.assertEqual(parse_datetime(data['cursor']), m2.created_at)
+        self.assertEqual(parse_datetime(data['cursor'].split('|')[0]), m2.created_at)
 
         second = self.client.get('/api/poll/', {'after': data['cursor'], 'channel_id': channel.id})
         self.assertEqual(json.loads(second.content)['count'], 0)

@@ -16,7 +16,7 @@ class UltimateUserAdmin(BaseUserAdmin):
     # Поля, менять которые разрешено только суперпользователю. В Django 6
     # штатный UserAdmin больше не отключает их для обычного персонала,
     # поэтому без явной защиты сотрудник с правом change_user мог бы одним
-    # POST выдать себе суперпользователя (problems.md, П-1).
+    # POST выдать себе суперпользователя.
     PRIVILEGED_FIELDS = ('is_superuser', 'groups', 'user_permissions')
 
     list_display = ('username', 'nick', 'email', 'is_active', 'is_banned', 'is_staff', 'is_superuser', 'last_seen', 'avatar_preview')
@@ -24,7 +24,7 @@ class UltimateUserAdmin(BaseUserAdmin):
     search_fields = ('username', 'nick', 'email', 'first_name', 'last_name')
     ordering = ('-last_login',)
     # `banned_at` больше не readonly: иначе бан нельзя было выставить даже из
-    # админки, и подсистема бана оставалась нерабочей (problems.md, П-4).
+    # админки, и подсистема бана оставалась нерабочей.
     readonly_fields = ('date_joined', 'last_login', 'last_seen', 'password')
 
     fieldsets = (
@@ -174,7 +174,7 @@ class UltimateUserAdmin(BaseUserAdmin):
     actions = ['ban_users', 'unban_users', 'export_users_csv']
 
     def save_model(self, request, obj, form, change):
-        """Проставляет автора бана и пишет действие в аудит (problems.md, П-5)."""
+        """Проставляет автора бана и пишет действие в аудит."""
         previous_banned_at = None
         if change and obj.pk:
             previous_banned_at = User.objects.filter(

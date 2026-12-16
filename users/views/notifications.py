@@ -1,4 +1,4 @@
-"""Просмотр уведомлений и фоновый опрос (problems.md, П-29)."""
+"""Просмотр уведомлений и фоновый опрос."""
 
 from collections import OrderedDict
 
@@ -27,6 +27,7 @@ def _notification_groups(notifications):
         if group is None:
             group = {
                 'id': note.id,
+                'notification_type': note.notification_type,
                 'conversation_key': note.conversation_key,
                 'title': note.title,
                 'message': note.message,
@@ -43,6 +44,7 @@ def _notification_groups(notifications):
         if latest_at >= group['latest_at']:
             group.update({
                 'id': note.id,
+                'notification_type': note.notification_type,
                 'title': note.title,
                 'message': note.message,
                 'url': note.url,
@@ -146,12 +148,15 @@ def notification_poll(request):
         ).order_by('-updated_at')[:20]
         for group in _notification_groups(notes):
             events.append({
+                'id': str(group['id']),
+                'type': group['notification_type'],
                 'conversation_key': group['conversation_key'],
                 'title': group['title'],
                 'message': group['message'],
                 'url': group['url'],
                 'icon': group['icon'],
                 'count': group['unread_count'],
+                'unread_count': group['unread_count'],
             })
 
     summary = unread_summary(request.user)

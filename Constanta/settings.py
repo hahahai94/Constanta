@@ -35,6 +35,9 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # Должен стоять до SecurityMiddleware: снимает X-Forwarded-Proto/Host
+    # от недоверенных источников, чтобы клиент не мог подделать HTTPS.
+    'Constanta.middleware.TrustedProxyProtoMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
@@ -70,7 +73,7 @@ TEMPLATES = [
 WSGI_APPLICATION = 'Constanta.wsgi.application'
 
 # Прогон тестов пишет загруженные файлы во временный каталог, а не в media/
-# проекта (problems.md, П-14).
+# проекта.
 TEST_RUNNER = 'Constanta.test_runner.IsolatedMediaRunner'
 
 DATABASES = {
@@ -136,7 +139,7 @@ LOGOUT_REDIRECT_URL = '/auth/'
 # CustomAuthBackend — наследник ModelBackend, поэтому отдельный ModelBackend
 # здесь не нужен и вреден: он использует собственную `user_can_authenticate`,
 # которая не знает про бан, и перебор бэкендов пустил бы забаненного
-# пользователя внутрь (problems.md, П-4).
+# пользователя внутрь.
 AUTHENTICATION_BACKENDS = [
     'users.backends.CustomAuthBackend',
 ]
@@ -193,9 +196,9 @@ CORS_ALLOW_CREDENTIALS = True
 
 # Настройки безопасности вынесены в переменные окружения с безопасными
 # значениями по умолчанию. Раньше они включались только по `not DEBUG`, из-за
-# чего прод-окружение, унаследовавшее dev-`.env`, оставалось без защиты
-# (problems.md, П-26), а жёсткий `SECURE_SSL_REDIRECT` давал цикл редиректов
-# за прокси без `X-Forwarded-Proto` (problems.md, П-27).
+# чего прод-окружение, унаследовавшее dev-`.env`, оставалось без защиты,
+# а жёсткий `SECURE_SSL_REDIRECT` давал цикл редиректов за прокси без
+# `X-Forwarded-Proto`.
 SESSION_COOKIE_SECURE = env.bool('SESSION_COOKIE_SECURE', default=not DEBUG)
 CSRF_COOKIE_SECURE = env.bool('CSRF_COOKIE_SECURE', default=not DEBUG)
 SECURE_SSL_REDIRECT = env.bool('SECURE_SSL_REDIRECT', default=not DEBUG)
@@ -205,9 +208,11 @@ SECURE_HSTS_INCLUDE_SUBDOMAINS = env.bool(
 SECURE_HSTS_PRELOAD = env.bool('SECURE_HSTS_PRELOAD', default=False)
 
 # Доверять `X-Forwarded-Proto` можно только когда прокси его действительно
-# проставляет. Иначе Django не видит HTTPS и `SECURE_SSL_REDIRECT` зацикливается:
-# выключите либо редирект, либо эту опцию.
-USE_X_FORWARDED_PROTO = env.bool('USE_X_FORWARDED_PROTO', default=not DEBUG)
+# проставляет. По умолчанию выключено: иначе клиент мог бы прислать заголовок
+# сам и обойти `SECURE_SSL_REDIRECT`. Включайте явно и только вместе с
+# `TRUSTED_PROXIES` — от недоверенных адресов заголовок снимается
+# `TrustedProxyProtoMiddleware`.
+USE_X_FORWARDED_PROTO = env.bool('USE_X_FORWARDED_PROTO', default=False)
 SECURE_PROXY_SSL_HEADER = (
     ('HTTP_X_FORWARDED_PROTO', 'https') if USE_X_FORWARDED_PROTO else None
 )
@@ -218,3 +223,9 @@ MAX_GROUP_MEMBERS = env.int('MAX_GROUP_MEMBERS', default=500)
 MAX_TASK_LISTS_PER_USER = env.int('MAX_TASK_LISTS_PER_USER', default=50)
 MAX_TASKS_PER_LIST = env.int('MAX_TASKS_PER_LIST', default=500)
 MAX_MESSAGE_LENGTH = env.int('MAX_MESSAGE_LENGTH', default=2000)
+MAX_DESCRIPTION_LENGTH = env.int('MAX_DESCRIPTION_LENGTH', default=1000)
+
+# В тестах не тратим время на медленный PBKDF2: хэшер проверяется отдельно,
+# а скорость прогона важнее.
+if TESTING:
+    PASSWORD_HASHERS = ['django.contrib.auth.hashers.MD5PasswordHasher']

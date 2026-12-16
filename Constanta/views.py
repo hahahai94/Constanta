@@ -41,8 +41,7 @@ def media_file(request, path):
 @require_GET
 def robots_txt(request):
     # ADMIN_URL здесь намеренно не публикуется: robots.txt — первый файл,
-    # который читают сканеры, и раскрывать в нём путь админки нельзя
-    # (problems.md, П-22).
+    # который читают сканеры, и раскрывать в нём путь админки нельзя.
     content = render_to_string('robots.txt')
     return HttpResponse(content, content_type='text/plain')
 

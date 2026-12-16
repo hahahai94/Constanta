@@ -1,6 +1,6 @@
 """Единая валидация и нормализация загружаемых файлов.
 
-Правила, на которых держится безопасность загрузок (problems.md, П-3):
+Правила, на которых держится безопасность загрузок:
 
 * тип файла определяется по содержимому (сигнатуры + Pillow), а не по
   заявленному клиентом ``Content-Type``;
@@ -92,7 +92,7 @@ def read_all(uploaded_file):
 
 
 def _has_audio_or_video_signature(data):
-    """Проверяет реальные magic bytes аудио/видео контейнера (problems.md, П-65)."""
+    """Проверяет реальные magic bytes аудио/видео контейнера."""
     if data.startswith(b'RIFF') and data[8:12] == b'WAVE':
         return True
     if len(data) >= 8 and data[4:8] == b'ftyp':
@@ -109,7 +109,7 @@ def detect_attachment_type(data, content_type=''):
     RIFF-контейнеры различаются по идентификатору на смещении 8. Раньше
     ``b'RIFF'`` одновременно означал и ``image/webp``, и ``audio/wav``, причём
     проверка изображений шла первой, поэтому любой WAV определялся как
-    изображение и отклонялся (problems.md, П-10).
+    изображение и отклонялся.
     """
     if data.startswith(b'RIFF'):
         container = data[8:12]
@@ -166,7 +166,7 @@ def image_extension(image_format):
 
 
 def audio_extension_from_magic(data, declared_type=''):
-    """Выводит расширение аудио/видео из реальных magic bytes (problems.md, П-65)."""
+    """Выводит расширение аудио/видео из реальных magic bytes."""
     if data.startswith(b'RIFF') and data[8:12] == b'WAVE':
         return '.wav'
     if len(data) >= 8 and data[4:8] == b'ftyp':

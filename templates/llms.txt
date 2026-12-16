@@ -6,11 +6,11 @@
 
 - README: https://github.com/hahahai94/Constanta
 - License: MIT
-- Stack: Django 6, Python 3.14, PostgreSQL, Bootstrap 5
+- Stack: Django 6, Python 3.14, SQLite/PostgreSQL, Bootstrap 5
 
 ## Features
 
-- Private messaging with auto-polling every 2 seconds
+- Private messaging with auto-polling every second
 - Group chats with roles (creator, admin, member)
 - File sharing with attachment download
 - Task lists per user

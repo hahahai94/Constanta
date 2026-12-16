@@ -60,7 +60,7 @@ class ProfileForm(forms.ModelForm):
 class ChangeUsernameForm(forms.Form):
     # Валидатор тот же, что у модели User: без него смена логина принимала
     # произвольные символы (включая кавычки), что давало stored XSS через
-    # inline-обработчики в шаблонах (problems.md, П-2).
+    # inline-обработчики в шаблонах.
     username = forms.CharField(
         max_length=150,
         label="Новый логин",

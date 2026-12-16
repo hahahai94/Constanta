@@ -1,6 +1,8 @@
+import re
 import uuid
 from django.conf import settings
 from django.core.cache import cache
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models.signals import post_delete, post_save
 from django.contrib.auth.models import AbstractUser
@@ -9,9 +11,28 @@ from django.dispatch import receiver
 from chat.utils.uploads import user_avatar_upload_to
 from users.presence import is_user_online
 
+NICK_PATTERN = re.compile(r'^[A-Za-z0-9_]+$')
+
+
+def validate_nick(value):
+    """Ник — только ASCII-буквы, цифры и подчёркивание.
+
+    Ограничение не даёт подделывать участников через Unicode-ники, похожие
+    на другие имена. Пробелы по краям допускаются: их срезает форма/`save()`.
+    """
+    if not value:
+        return
+    if not NICK_PATTERN.match(str(value).strip()):
+        raise ValidationError(
+            'Ник может содержать только латинские буквы, цифры и знак подчёркивания.'
+        )
+
 
 class User(AbstractUser):
-    nick = models.CharField(max_length=50, unique=True, null=True, blank=True)
+    nick = models.CharField(
+        max_length=50, unique=True, null=True, blank=True,
+        validators=[validate_nick],
+    )
     avatar = models.ImageField(upload_to=user_avatar_upload_to, null=True, blank=True)
     bio = models.TextField(max_length=500, blank=True, default='')
     last_seen = models.DateTimeField(null=True, blank=True, db_index=True, verbose_name="Последний вход")
@@ -44,20 +65,6 @@ class User(AbstractUser):
                 if update_fields is not None:
                     kwargs['update_fields'] = set(update_fields) | {'nick'}
         super().save(*args, **kwargs)
-
-    def clean_nick(self):
-        """Ограничивает ник только ASCII буквами, цифрами и подчеркиванием.
-
-        Это предотвращает подделку участника через Unicode-логины,
-        так как ник и username теперь используются вместе для идентификации.
-        """
-        import re
-        if self.nick:
-            # Разрешаем только ASCII буквы, цифры и подчеркивание
-            if not re.match(r'^[A-Za-z0-9_]+$', self.nick):
-                from django.core.exceptions import ValidationError
-                raise ValidationError('Ник может содержать только латинские буквы, цифры и знак подчёркивания.')
-        return self.nick
 
     def __str__(self):
         return self.nick if self.nick else self.username

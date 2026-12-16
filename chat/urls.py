@@ -7,10 +7,6 @@ urlpatterns = [
     path('groups/', views.groups_list, name='groups'),
     path('groups/create/', views.create_group, name='create_group'),
     path('group/<uuid:group_id>/', views.group_chat, name='group_chat'),
-    path('group/<uuid:group_id>/edit/', views.edit_group, name='edit_group'),
-    path('group/<uuid:group_id>/add-member/', views.add_member, name='add_member'),
-    path('group/<uuid:group_id>/remove-member/<int:user_id>/', views.remove_member, name='remove_member'),
-    path('group/<uuid:group_id>/change-role/<int:user_id>/<str:new_role>/', views.change_role, name='change_role'),
 
     path('channels/', views.channel_list, name='channel_list'),
     path('channel/<uuid:channel_id>/', views.channel_view, name='channel_view'),

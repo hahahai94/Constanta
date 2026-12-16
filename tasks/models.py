@@ -18,7 +18,7 @@ class TaskList(models.Model):
         return self.name
 
     # Счётчики читаются из аннотаций, если они есть: иначе на каждую строку
-    # списка приходило несколько COUNT-запросов (problems.md, П-18).
+    # списка приходило несколько COUNT-запросов.
     @property
     def task_count(self):
         annotated = getattr(self, '_task_count', None)

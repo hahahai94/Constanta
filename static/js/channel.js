@@ -5,21 +5,6 @@ if (!root) return;
 const channelId = root.dataset.channelId;
 const postsContainer = document.querySelector('.posts-container');
 
-function latestCursor() {
-    let max = null;
-    let maxTime = -Infinity;
-    document.querySelectorAll('[data-message-id]').forEach(function(el) {
-        const c = el.dataset.cursor;
-        if (!c) return;
-        const time = window.cursorTime(c);
-        if (!isNaN(time) && time >= maxTime) {
-            maxTime = time;
-            max = c;
-        }
-    });
-    return max;
-}
-
 function loadMorePosts() {
     const btn = document.getElementById('load-more-btn');
     if (!btn || btn.disabled) return;
@@ -45,7 +30,7 @@ function loadMorePosts() {
 
 document.getElementById('load-more-btn')?.addEventListener('click', loadMorePosts);
 
-const pollState = { cursor: latestCursor(), channelId: channelId };
+const pollState = { cursor: window.latestCursor(), channelId: channelId };
 let isPolling = false;
 
 function doPoll(force) {

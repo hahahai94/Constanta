@@ -15,7 +15,7 @@ class TaskListAdmin(admin.ModelAdmin):
 
     def get_queryset(self, request):
         # Раньше счётчики считались по строкам: четыре COUNT-запроса на
-        # запись списка (problems.md, П-18).
+        # запись списка.
         return super().get_queryset(request).annotate(
             _task_count=Count('tasks', distinct=True),
             _done_count=Count('tasks', filter=Q(tasks__is_done=True), distinct=True),

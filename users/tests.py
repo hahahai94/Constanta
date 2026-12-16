@@ -271,6 +271,16 @@ class RegistrationFormTests(TestCase):
         })
         self.assertFalse(form.is_valid())
 
+    def test_non_ascii_nick_is_rejected(self):
+        form = RegistrationForm(data={
+            'username': 'newuser',
+            'nick': 'Иван',
+            'password1': 'complexpassword123',
+            'password2': 'complexpassword123',
+        })
+        self.assertFalse(form.is_valid())
+        self.assertIn('nick', form.errors)
+
 
 class ChangeUsernameFormTests(TestCase):
     def setUp(self):
@@ -574,3 +584,42 @@ class ClientIPTests(TestCase):
         self.assertIsNone(normalize_ip('nonsense'))
         # ведущие нули ipaddress не принимает: значение считается не-адресом
         self.assertIsNone(normalize_ip('127.000.000.001'))
+
+
+class TrustedProxyProtoMiddlewareTests(TestCase):
+    def setUp(self):
+        self.factory = RequestFactory()
+
+    @override_settings(
+        USE_X_FORWARDED_PROTO=True,
+        SECURE_PROXY_SSL_HEADER=('HTTP_X_FORWARDED_PROTO', 'https'),
+        TRUSTED_PROXIES=['10.0.0.1'],
+    )
+    def test_untrusted_header_is_stripped(self):
+        from Constanta.middleware import TrustedProxyProtoMiddleware
+        request = self.factory.get(
+            '/', REMOTE_ADDR='10.0.0.5', HTTP_X_FORWARDED_PROTO='https',
+        )
+        seen = {}
+        middleware = TrustedProxyProtoMiddleware(
+            lambda req: seen.setdefault('proto', req.META.get('HTTP_X_FORWARDED_PROTO')))
+        middleware(request)
+        self.assertIsNone(seen['proto'])
+        self.assertFalse(request.is_secure())
+
+    @override_settings(
+        USE_X_FORWARDED_PROTO=True,
+        SECURE_PROXY_SSL_HEADER=('HTTP_X_FORWARDED_PROTO', 'https'),
+        TRUSTED_PROXIES=['10.0.0.1'],
+    )
+    def test_trusted_proxy_header_is_preserved(self):
+        from Constanta.middleware import TrustedProxyProtoMiddleware
+        request = self.factory.get(
+            '/', REMOTE_ADDR='10.0.0.1', HTTP_X_FORWARDED_PROTO='https',
+        )
+        seen = {}
+        middleware = TrustedProxyProtoMiddleware(
+            lambda req: seen.setdefault('proto', req.META.get('HTTP_X_FORWARDED_PROTO')))
+        middleware(request)
+        self.assertEqual(seen['proto'], 'https')
+        self.assertTrue(request.is_secure())

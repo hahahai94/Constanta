@@ -1,5 +1,5 @@
 {% load custom_filters %}
-<div class="d-flex {% if msg.sender == request.user %}justify-content-end{% endif %} mb-3" data-message-id="{{ msg.id }}" data-cursor="{{ msg.created_at|date:'c' }}">
+<div class="d-flex {% if msg.sender == request.user %}justify-content-end{% endif %} mb-3" data-message-id="{{ msg.id }}" data-cursor="{{ msg.created_at|date:'c' }}|{{ msg.id }}">
     <div class="message-bubble {% if msg.sender == request.user %}message-own{% else %}message-other{% endif %} {{ user.id|mention_class:msg.mentions }}">
         {% if show_sender and msg.sender != request.user %}
         <div class="message-sender">{{ msg.sender.get_display_name }}</div>
