@@ -269,3 +269,53 @@ class SendResponsePreviewTests(TestCase):
         self.assertEqual(data['count'], 1)
         self.assertEqual(data['preview'], 'входящее')
         self.assertEqual(data['peer_id'], self.receiver.id)
+
+
+class DialogPanelTests(TestCase):
+    """Справа от переписки видна колонка свойств, без неё пустой экран."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username='panel_user', password='123')
+        self.peer = User.objects.create_user(
+            username='panel_peer', password='456', nick='PanelPeer', bio='любит чай')
+        self.client.login(username='panel_user', password='123')
+
+    def test_private_chat_shows_peer_facts(self):
+        response = self.client.get(reverse('main'), {'user_id': self.peer.id})
+        self.assertContains(response, 'id="dialog-panel"')
+        self.assertContains(response, 'id="dialog-panel-btn"')
+        self.assertContains(response, 'PanelPeer')
+        self.assertContains(response, '@panel_peer')
+        self.assertContains(response, 'любит чай')
+        self.assertContains(response, 'Личный диалог')
+        self.assertContains(response, reverse('public_profile', args=[self.peer.username]))
+
+    def test_private_bio_is_escaped(self):
+        self.peer.bio = '<b>секрет</b>'
+        self.peer.save(update_fields=['bio'])
+        response = self.client.get(reverse('main'), {'user_id': self.peer.id})
+        self.assertNotContains(response, '<b>секрет</b>')
+        self.assertContains(response, '&lt;b&gt;секрет&lt;/b&gt;')
+
+    def test_empty_screen_has_no_panel(self):
+        response = self.client.get(reverse('main'))
+        self.assertNotContains(response, 'id="dialog-panel"')
+
+    def test_group_chat_shows_description_and_members(self):
+        group = Group.objects.create(
+            name='Свойства', owner=self.user, description='пятничный чат')
+        GroupMember.objects.create(group=group, user=self.user, role='owner')
+        GroupMember.objects.create(group=group, user=self.peer, role='member')
+        response = self.client.get(reverse('group_chat', args=[group.id]))
+        self.assertContains(response, 'id="dialog-panel"')
+        self.assertContains(response, 'пятничный чат')
+        self.assertContains(response, 'Группа')
+        self.assertContains(response, 'PanelPeer')
+        self.assertContains(response, 'Владелец')
+
+    def test_stylesheet_collapses_panel_on_narrow_screens(self):
+        css = (Path(settings.BASE_DIR) / 'static' / 'css' / 'style.css').read_text(
+            encoding='utf-8')
+        self.assertIn('.dialog-panel', css)
+        self.assertIn('@media (max-width: 1099px)', css)
+        self.assertIn('.dialog-panel.show', css)
