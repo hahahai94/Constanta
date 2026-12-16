@@ -61,6 +61,7 @@ class Message(models.Model):
         verbose_name_plural = 'Сообщения'
         indexes = [
             models.Index(fields=['sender', 'receiver', 'created_at', 'id'], name='msg_direct_created_id'),
+            models.Index(fields=['receiver', 'sender', 'created_at'], name='msg_received_created'),
             models.Index(fields=['group', 'created_at', 'id'], name='msg_group_created_id'),
             models.Index(fields=['channel', 'created_at', 'id'], name='msg_channel_created_id'),
             models.Index(fields=['attachment_hash']),
