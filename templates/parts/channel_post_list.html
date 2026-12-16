@@ -13,7 +13,7 @@
     {% if post.attachment %}
     <div class="mt-2">
         {% if post.attachment_type == 'image' %}
-            <img src="{% url 'download_attachment' post.id %}?inline=1"
+            <img src="{% url 'download_attachment' post.id %}?inline=1&amp;thumb=1"
                  class="img-fluid rounded chat-image post-image"
                  alt="Изображение"
                  loading="lazy"
