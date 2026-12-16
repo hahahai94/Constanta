@@ -28,7 +28,9 @@ from chat.utils.notifications import (
     mark_conversation_read,
     notify_message_recipients,
 )
-from chat.utils.uploads import detect_attachment_type, normalize_avatar, normalize_upload
+from chat.utils.uploads import (
+    detect_attachment_type, image_preview_path, normalize_avatar, normalize_upload,
+)
 
 logger = logging.getLogger(__name__)
 User = get_user_model()
@@ -521,6 +523,18 @@ def download_attachment(request, message_id):
         if not (content_type or '').startswith(('image/', 'audio/', 'video/')):
             inline = False
             content_type = None
+
+    if inline and request.GET.get('thumb') == '1' and msg.attachment_type == 'image':
+        try:
+            preview = image_preview_path(
+                file_path, msg.attachment_hash or msg.id.hex)
+            response = FileResponse(open(preview, 'rb'), content_type='image/jpeg')
+            response['Content-Disposition'] = 'inline; filename="preview.jpg"'
+            response['X-Content-Type-Options'] = 'nosniff'
+            response['Cache-Control'] = 'private, max-age=86400'
+            return response
+        except (OSError, ValueError):
+            logger.exception('Не удалось собрать превью %s', msg.id)
 
     try:
         response = FileResponse(

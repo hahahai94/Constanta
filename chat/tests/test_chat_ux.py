@@ -226,6 +226,9 @@ class ImageViewerTests(TestCase):
             f'data-image-download="{reverse("download_attachment", args=[self.message.id])}"',
         )
         self.assertContains(response, 'data-image-name="photo.png"')
+        download = reverse('download_attachment', args=[self.message.id])
+        self.assertContains(response, f'{download}?inline=1&amp;thumb=1')
+        self.assertContains(response, f'data-image-viewer="{download}?inline=1"')
 
     def test_viewer_overlay_exists_on_every_page(self):
         for url in ('/auth/', reverse('profile')):

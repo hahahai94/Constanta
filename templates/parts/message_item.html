@@ -16,7 +16,7 @@
         </div>
         {% endif %}
         {% if msg.attachment_type == 'image' and msg.attachment %}
-            <img src="{% url 'download_attachment' msg.id %}?inline=1"
+            <img src="{% url 'download_attachment' msg.id %}?inline=1&amp;thumb=1"
                  class="img-fluid rounded mb-2 chat-image message-image"
                  alt="Изображение"
                  loading="lazy"

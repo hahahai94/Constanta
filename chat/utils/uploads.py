@@ -11,12 +11,14 @@
 """
 
 import os
+import re
 import uuid
 from io import BytesIO
+from pathlib import Path
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from PIL import Image
+from PIL import Image, ImageOps
 
 # Форматы изображений, которые мы принимаем, и расширение для сохранения.
 IMAGE_EXTENSIONS = {
@@ -274,3 +276,31 @@ def group_avatar_upload_to(instance, filename):
 def channel_avatar_upload_to(instance, filename):
     """``upload_to`` для ``Channel.avatar`` (см. П-3)."""
     return _avatar_storage_path('channel_avatars', instance)
+
+
+PREVIEW_MAX_EDGE = 480
+_PREVIEW_KEY = re.compile(r'[^0-9A-Za-z_-]')
+
+
+def image_preview_path(source_path, cache_key):
+    """Маленький JPEG рядом с оригиналом. Лента грузит его, полный файл — по клику.
+
+    Файл кэшируется по ключу вложения, поэтому одна и та же картинка,
+    присланная много раз, не пережимается заново.
+    """
+    key = _PREVIEW_KEY.sub('', str(cache_key))[:80] or 'preview'
+    dest_dir = Path(settings.MEDIA_ROOT) / 'previews'
+    dest = dest_dir / f'{key}.jpg'
+    if dest.is_file() and dest.stat().st_size > 0:
+        return dest
+
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    with Image.open(source_path) as image:
+        image = ImageOps.exif_transpose(image)
+        if image.mode != 'RGB':
+            image = image.convert('RGB')
+        image.thumbnail((PREVIEW_MAX_EDGE, PREVIEW_MAX_EDGE), Image.Resampling.LANCZOS)
+        temporary = dest.with_suffix('.jpg.part')
+        image.save(temporary, 'JPEG', quality=75, optimize=True)
+    os.replace(temporary, dest)
+    return dest
