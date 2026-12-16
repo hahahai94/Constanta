@@ -25,11 +25,11 @@ class UltimateUserAdmin(BaseUserAdmin):
     ordering = ('-last_login',)
     # `banned_at` больше не readonly: иначе бан нельзя было выставить даже из
     # админки, и подсистема бана оставалась нерабочей.
-    readonly_fields = ('date_joined', 'last_login', 'last_seen', 'password')
+    readonly_fields = ('date_joined', 'last_login', 'last_seen', 'password', 'api_key_prefix')
 
     fieldsets = (
         (None, {'fields': ('username', 'password')}),
-        ('Профиль', {'fields': ('nick', 'avatar', 'bio')}),
+        ('Профиль', {'fields': ('nick', 'avatar', 'bio', 'api_key_prefix')}),
         ('Личные данные', {'fields': ('first_name', 'last_name', 'email')}),
         ('Статус', {'fields': ('is_active', 'is_staff', 'is_superuser', 'groups', 'user_permissions')}),
         ('Бан', {'fields': ('ban_reason', 'banned_at', 'banned_by')}),

@@ -5,6 +5,9 @@ from django.contrib import messages
 from django.contrib.auth import update_session_auth_hash
 from django.core.paginator import Paginator
 from django.db.models import Q
+from django.http import JsonResponse
+from django.views.decorators.http import require_POST
+from users.api_keys import generate_api_key
 from users.models import User
 from users.forms import ChangeUsernameForm, ChangePasswordForm, ProfileForm
 from users.ratelimit import html_429, rate_limit
@@ -28,7 +31,49 @@ def profile_view(request):
                 messages.error(request, error)
         return redirect('profile')
 
-    return render(request, 'profile.html', {'user': request.user})
+    fresh_api_key = request.session.pop('fresh_api_key', '')
+    return render(request, 'profile.html', {
+        'user': request.user,
+        'fresh_api_key': fresh_api_key,
+    })
+
+
+@login_required
+@require_POST
+@rate_limit('api_key', limit=10, period=300, methods=('POST',), on_limited=html_429)
+def api_key_view(request):
+    """Выпускает или отзывает ключ. Секрет виден только на следующем открытии профиля."""
+    action = request.POST.get('action')
+    user = request.user
+    if action == 'revoke':
+        user.api_key_hash = None
+        user.api_key_prefix = ''
+        user.save(update_fields=['api_key_hash', 'api_key_prefix'])
+        messages.success(request, 'Ключ отозван. Старые программы больше не войдут.')
+    elif action == 'create':
+        token, digest, prefix = generate_api_key()
+        user.api_key_hash = digest
+        user.api_key_prefix = prefix
+        user.save(update_fields=['api_key_hash', 'api_key_prefix'])
+        request.session['fresh_api_key'] = token
+        messages.success(request, 'Ключ создан. Скопируйте его сейчас — второй раз он не покажется.')
+    else:
+        messages.error(request, 'Неизвестное действие с ключом')
+    return redirect('profile')
+
+
+@login_required
+def api_me(request):
+    """Кто вошёл: по сессии или по ключу. Программе так проще проверить ключ."""
+    if request.method != 'GET':
+        return JsonResponse({'status': 'error', 'message': 'Только GET'}, status=405)
+    user = request.user
+    return JsonResponse({
+        'status': 'ok',
+        'id': user.id,
+        'username': user.username,
+        'nick': user.nick or '',
+    })
 
 
 @login_required
