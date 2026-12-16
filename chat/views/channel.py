@@ -49,11 +49,12 @@ def channel_list(request):
 def channel_view(request, channel_id):
     channel = get_object_or_404(Channel, id=channel_id)
     membership = ChannelMember.objects.filter(channel=channel, user=request.user).first()
-    if not membership:
-        messages.error(request, 'Вы не подписаны на этот канал')
+    if not membership and channel.is_private:
+        messages.error(request, 'Это приватный канал — подписка только по приглашению')
         return redirect('channel_list')
-    mark_conversation_read(request.user, f'channel:{channel.id}')
-    can_post = membership.role in ['owner', 'admin']
+    if membership:
+        mark_conversation_read(request.user, f'channel:{channel.id}')
+    can_post = bool(membership and membership.role in ['owner', 'admin'])
     invite_url = ''
     if can_post:
         invite_url = request.build_absolute_uri(reverse('channel_invite', args=[channel.invite_token]))

@@ -56,6 +56,7 @@
           <h5 class="mb-0 text-truncate">{{ ch.name }}</h5>
           <small class="text-muted">Владелец: {{ ch.owner.username }}</small>
         </div>
+        <a href="{% url 'channel_view' ch.id %}" class="btn btn-sm btn-outline-primary rounded-pill px-3 me-2">Читать</a>
         <form method="post" action="{% url 'join_channel' ch.id %}">
           {% csrf_token %}
           <button class="btn btn-sm btn-primary rounded-pill px-3">Подписаться</button>

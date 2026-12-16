@@ -630,6 +630,23 @@ class PollAPITests(TestCase):
         html = json.loads(response.content)['html']
         self.assertLess(html.index('post 0'), html.index('post 1'))
 
+    def test_public_channel_poll_works_without_subscription(self):
+        channel = Channel.objects.create(name='Open', owner=self.a)
+        Message.objects.create(sender=self.a, channel=channel, content='видно без подписки')
+        self.client.login(username='poll_b', password='123')
+        response = self.client.get('/api/poll/', {'channel_id': channel.id})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('видно без подписки', json.loads(response.content)['html'])
+        self.assertFalse(ChannelMember.objects.filter(channel=channel, user=self.b).exists())
+
+    def test_private_channel_poll_requires_subscription(self):
+        channel = Channel.objects.create(name='Closed', owner=self.a, is_private=True)
+        Message.objects.create(sender=self.a, channel=channel, content='секрет')
+        self.client.login(username='poll_b', password='123')
+        response = self.client.get('/api/poll/', {'channel_id': channel.id})
+        self.assertEqual(response.status_code, 403)
+        self.assertNotIn('секрет', response.content.decode())
+
 
 class AttachmentAccessTests(TestCase):
     def setUp(self):
@@ -652,7 +669,15 @@ class AttachmentAccessTests(TestCase):
         response = self.client.get(reverse('download_attachment', args=[msg.id]))
         self.assertEqual(response.status_code, 200)
 
-    def test_outsider_cannot_download_channel_attachment(self):
+    def test_outsider_can_read_public_channel_attachment(self):
+        msg = self._channel_message_with_file()
+        self.client.login(username='att_out', password='123')
+        response = self.client.get(reverse('download_attachment', args=[msg.id]))
+        self.assertEqual(response.status_code, 200)
+
+    def test_outsider_cannot_download_private_channel_attachment(self):
+        self.channel.is_private = True
+        self.channel.save(update_fields=['is_private'])
         msg = self._channel_message_with_file()
         self.client.login(username='att_out', password='123')
         response = self.client.get(reverse('download_attachment', args=[msg.id]))
