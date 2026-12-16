@@ -1,6 +1,11 @@
 import sys
 from pathlib import Path
+
+import pymysql
 from environs import Env
+
+# Django ищет MySQLdb. PyMySQL занимает его место, отдельный mysqlclient не нужен.
+pymysql.install_as_MySQLdb()
 
 env = Env()
 env.read_env()
@@ -79,6 +84,9 @@ TEST_RUNNER = 'Constanta.test_runner.IsolatedMediaRunner'
 DATABASES = {
     'default': env.dj_db_url('DATABASE_URL', default='sqlite:///db.sqlite3')
 }
+if 'mysql' in DATABASES['default'].get('ENGINE', ''):
+    DATABASES['default'].setdefault('OPTIONS', {})
+    DATABASES['default']['OPTIONS'].setdefault('charset', 'utf8mb4')
 
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
