@@ -33,9 +33,9 @@ from chat.utils.uploads import detect_attachment_type, normalize_avatar, normali
 logger = logging.getLogger(__name__)
 User = get_user_model()
 
-# Сколько новых сообщений отдавать за один опрос. Без ограничения запрос без
-# курсора выгружал все сообщения группы или канала.
-POLL_MAX_MESSAGES = 200
+# Сколько новых сообщений отдавать за один опрос. Пачка больше этого
+# догоняется следующими опросами, а не одним тяжёлым ответом.
+POLL_MAX_MESSAGES = 30
 
 # Логика определения типа переехала в chat/utils/uploads.py; алиас сохранён,
 # потому что на него опираются тесты.
