@@ -111,6 +111,39 @@ class NotificationAggregationTests(TestCase):
         note.refresh_from_db()
         self.assertTrue(note.is_read)
 
+    def test_nav_badges_count_only_their_own_section(self):
+        Notification.objects.create(
+            user=self.receiver, notification_type='message',
+            title='чат', message='личное',
+            conversation_key=f'direct:{self.sender.id}', unread_count=3)
+        Notification.objects.create(
+            user=self.receiver, notification_type='message',
+            title='группа', message='группа',
+            conversation_key='group:abc', unread_count=4)
+        Notification.objects.create(
+            user=self.receiver, notification_type='message',
+            title='канал', message='канал',
+            conversation_key='channel:abc', unread_count=2)
+
+        self._login(self.receiver)
+        page = self.client.get(reverse('main'))
+        self.assertEqual(page.context['unread_messages_count'], 3)
+        self.assertEqual(page.context['unread_groups_count'], 4)
+        self.assertEqual(page.context['unread_channels_count'], 2)
+        self.assertEqual(page.context['unread_notifications_count'], 3)
+        html = page.content.decode()
+        self.assertRegex(html, r'id="global-chat-badge"[^>]*>\s*3\s*</span>')
+        self.assertRegex(html, r'id="global-group-badge"[^>]*>\s*4\s*</span>')
+        self.assertRegex(html, r'id="global-channel-badge"[^>]*>\s*2\s*</span>')
+        self.assertContains(page, 'id="global-chat-badge"')
+        self.assertContains(page, 'id="global-group-badge"')
+        self.assertContains(page, 'id="global-channel-badge"')
+
+        poll = self.client.get(reverse('notifications_poll')).json()
+        self.assertEqual(poll['unread_messages_count'], 3)
+        self.assertEqual(poll['unread_groups_count'], 4)
+        self.assertEqual(poll['unread_channels_count'], 2)
+
     def test_notification_page_shows_one_entry_per_chat(self):
         self._login(self.sender)
         self._send_direct(f'@{self.receiver.username} первое')

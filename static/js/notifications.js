@@ -7,6 +7,8 @@
     const activeConvKey = body.dataset.activeConversationKey || '';
     const notifBadge = document.getElementById('notification-badge');
     const chatBadge = document.getElementById('global-chat-badge');
+    const groupBadge = document.getElementById('global-group-badge');
+    const channelBadge = document.getElementById('global-channel-badge');
     const toastContainer = document.getElementById('notification-toasts');
     const chatListEl = document.getElementById('chat-list');
 
@@ -125,6 +127,8 @@
                 if (data.cursor) since = data.cursor;
                 updateBadge(notifBadge, data.unread_notifications_count);
                 updateBadge(chatBadge, data.unread_messages_count);
+                updateBadge(groupBadge, data.unread_groups_count);
+                updateBadge(channelBadge, data.unread_channels_count);
 
                 const events = Array.isArray(data.events) ? data.events : [];
                 let hasChatChanges = false;

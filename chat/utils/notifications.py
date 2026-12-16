@@ -175,25 +175,34 @@ def message_unread_counts(user):
 
 
 def unread_summary(user):
-    from django.db.models import Sum
+    """Счётчики шапки: чаты, группы и каналы не смешиваются."""
     from users.models import Notification
 
-    unread = Notification.objects.filter(user=user, is_read=False)
-    message_total = unread.filter(
-        notification_type='message',
-    ).aggregate(total=Sum('unread_count'))['total'] or 0
-
+    direct = groups = channels = 0
     keys = set()
     individual = 0
-    for key, _notification_type in unread.values_list(
-            'conversation_key', 'notification_type'):
+    rows = Notification.objects.filter(
+        user=user, is_read=False,
+    ).values_list('conversation_key', 'notification_type', 'unread_count')
+    for key, notification_type, count in rows:
         if key:
             keys.add(key)
         else:
             individual += 1
+        if notification_type != 'message' or not key:
+            continue
+        amount = count or 0
+        if key.startswith('direct:'):
+            direct += amount
+        elif key.startswith('group:'):
+            groups += amount
+        elif key.startswith('channel:'):
+            channels += amount
 
     return {
-        'unread_messages_count': message_total,
+        'unread_messages_count': direct,
+        'unread_groups_count': groups,
+        'unread_channels_count': channels,
         'unread_notifications_count': len(keys) + individual,
     }
 
