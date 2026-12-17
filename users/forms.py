@@ -4,9 +4,12 @@ from django.contrib.auth.forms import UserCreationForm, PasswordChangeForm
 from django.contrib.auth.validators import UnicodeUsernameValidator
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import UploadedFile
+from django.core.validators import MinLengthValidator
 
 from chat.utils.uploads import normalize_avatar
-from users.models import User
+from users.models import (
+    User, USERNAME_MIN_LENGTH, USERNAME_MAX_LENGTH,
+)
 
 
 class RegistrationForm(UserCreationForm):
@@ -62,10 +65,16 @@ class ChangeUsernameForm(forms.Form):
     # произвольные символы (включая кавычки), что давало stored XSS через
     # inline-обработчики в шаблонах.
     username = forms.CharField(
-        max_length=150,
+        max_length=USERNAME_MAX_LENGTH,
         label="Новый логин",
-        validators=[UnicodeUsernameValidator()],
-        help_text="До 150 символов. Только буквы, цифры и @/./+/-/_.",
+        validators=[
+            UnicodeUsernameValidator(),
+            MinLengthValidator(USERNAME_MIN_LENGTH),
+        ],
+        help_text=(
+            f'От {USERNAME_MIN_LENGTH} до {USERNAME_MAX_LENGTH} символов. '
+            'Только буквы, цифры и @/./+/-/_.'
+        ),
     )
 
     def __init__(self, *args, **kwargs):

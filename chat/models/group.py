@@ -34,6 +34,22 @@ class Group(models.Model):
         return GroupMember.objects.filter(group=self, user=user).exists()
 
 
+GROUP_PERMISSION_CHOICES = [
+    ('delete_messages', 'Удалять любые сообщения'),
+    ('remove_members', 'Удалять участников'),
+    ('add_members', 'Добавлять участников'),
+    ('manage_roles', 'Назначать администраторов и менять их права'),
+    ('mute_members', 'Блокировать и разблокировать участников'),
+    ('edit_group', 'Менять название, описание и аватар'),
+]
+ALL_GROUP_PERMISSIONS = tuple(key for key, _ in GROUP_PERMISSION_CHOICES)
+
+
+def default_admin_permissions():
+    """Список прав для нового администратора (владелец получает всё сам)."""
+    return list(ALL_GROUP_PERMISSIONS)
+
+
 class GroupMember(models.Model):
     ROLE_CHOICES = [
         ('owner', 'Владелец'),
@@ -41,10 +57,13 @@ class GroupMember(models.Model):
         ('member', 'Участник'),
         ('muted', 'Заблокирован'),
     ]
+    PERMISSION_CHOICES = GROUP_PERMISSION_CHOICES
+    PERMISSION_KEYS = ALL_GROUP_PERMISSIONS
 
     group = models.ForeignKey(Group, related_name='members', on_delete=models.CASCADE)
     user = models.ForeignKey(settings.AUTH_USER_MODEL, related_name='group_memberships', on_delete=models.CASCADE)
     role = models.CharField(max_length=20, choices=ROLE_CHOICES, default='member')
+    permissions = models.JSONField(default=default_admin_permissions, blank=True)
     joined_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -55,6 +74,18 @@ class GroupMember(models.Model):
 
     def __str__(self):
         return f"{self.user.username} in {self.group.name} ({self.role})"
+
+    def has_perm(self, permission):
+        """Есть ли у участника право. Владелец умеет всё, админ — что выдано."""
+        if self.role == 'owner':
+            return True
+        if self.role != 'admin':
+            return False
+        return permission in (self.permissions or [])
+
+    @property
+    def is_admin(self):
+        return self.role in ('owner', 'admin')
 
     def can_kick(self):
         return self.role in ['owner', 'admin']

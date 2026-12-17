@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% load static %}
+{% load custom_filters %}
 
 {% block title %}{{ group.name }} — Constanta{% endblock %}
 
@@ -13,6 +14,8 @@
      data-group-id="{{ group.id }}"
      data-set-role-url="{% url 'api_set_role' %}"
      data-remove-member-url="{% url 'api_remove_member' %}"
+     data-mute-member-url="{% url 'api_mute_member' %}"
+     data-actor-perms="{{ actor_perms_csv }}"
      data-update-group-url="{% url 'api_update_group' group.id %}"
      data-add-member-url="{% url 'api_add_member' %}">
     <div class="sidebar" id="chat-sidebar">
@@ -28,7 +31,7 @@
         <div class="group-summary">
             <img src="{{ group.get_avatar_url }}" class="group-avatar mb-3" alt="">
             <h5>{{ group.name }}</h5>
-            <small class="text-muted">{{ members|length }} участников</small>
+            <small class="text-muted">{{ members|length|ru_plural:"участник,участника,участников" }}</small>
             {% if group.description %}
                 <p class="text-muted mt-2 mb-0">{{ group.description }}</p>
             {% endif %}
@@ -45,21 +48,36 @@
                     {% if member.user == group.owner %}
                         <span class="badge badge-gold"><i class="fa-solid fa-crown"></i>Владелец</span>
                     {% elif member.role == 'admin' %}
-                        <span class="badge badge-accent"><i class="fa-solid fa-star"></i>Админ</span>
+                        <span class="badge badge-accent"><i class="fa-solid fa-star"></i>Админ{% if member.permissions %} · {{ member.permissions|length }}{% endif %}</span>
+                    {% elif member.role == 'muted' %}
+                        <span class="badge badge-soft"><i class="fa-solid fa-ban"></i>Заблокирован</span>
                     {% else %}
                         <span class="badge badge-soft">Участник</span>
                     {% endif %}
                 </div>
-                {% if is_owner and member.user != request.user %}
+                {% if member.can_manage_role or member.can_mute or member.can_remove %}
                 <div class="dropdown">
                     <button class="btn-icon" data-bs-toggle="dropdown" aria-label="Действия с участником">
                         <i class="fa-solid fa-ellipsis-vertical"></i>
                     </button>
                     <ul class="dropdown-menu dropdown-menu-end shadow">
-                        <li><button class="dropdown-item" data-change-role="{{ member.user.id }}" data-role="admin"><i class="fa-solid fa-star me-2"></i>Сделать админом</button></li>
-                        <li><button class="dropdown-item" data-change-role="{{ member.user.id }}" data-role="member"><i class="fa-solid fa-user me-2"></i>Обычный участник</button></li>
+                        {% if member.role == 'member' and member.can_manage_role %}
+                        <li><button class="dropdown-item" data-open-permissions="{{ member.user.id }}" data-username="{{ member.user.username }}" data-mode="promote"><i class="fa-solid fa-star me-2"></i>Сделать админом</button></li>
+                        {% elif member.role == 'admin' and member.can_manage_role %}
+                        <li><button class="dropdown-item" data-open-permissions="{{ member.user.id }}" data-username="{{ member.user.username }}" data-mode="edit" data-current-perms="{{ member.permissions|join:',' }}"><i class="fa-solid fa-sliders me-2"></i>Права администратора</button></li>
+                        <li><button class="dropdown-item" data-change-role="{{ member.user.id }}" data-role="member"><i class="fa-solid fa-user me-2"></i>Разжаловать</button></li>
+                        {% endif %}
+                        {% if member.can_mute %}
+                            {% if member.role == 'muted' %}
+                            <li><button class="dropdown-item" data-mute-member="{{ member.user.id }}" data-muted="0"><i class="fa-solid fa-unlock me-2"></i>Разблокировать</button></li>
+                            {% else %}
+                            <li><button class="dropdown-item" data-mute-member="{{ member.user.id }}" data-muted="1"><i class="fa-solid fa-ban me-2"></i>Заблокировать</button></li>
+                            {% endif %}
+                        {% endif %}
+                        {% if member.can_remove %}
                         <li><hr class="dropdown-divider"></li>
                         <li><button class="dropdown-item text-danger" data-remove-member="{{ member.user.id }}"><i class="fa-solid fa-trash me-2"></i>Удалить</button></li>
+                        {% endif %}
                     </ul>
                 </div>
                 {% endif %}
@@ -67,14 +85,18 @@
             {% endfor %}
         </div>
 
-        {% if is_owner %}
+        {% if can_add_members or can_edit_group %}
         <div class="sidebar-footer">
+            {% if can_add_members %}
             <button class="btn btn-primary btn-sm w-100 rounded-pill" data-bs-toggle="modal" data-bs-target="#addModal">
                 <i class="fa-solid fa-user-plus me-1"></i>Добавить участника
             </button>
+            {% endif %}
+            {% if can_edit_group %}
             <button class="btn btn-outline-secondary btn-sm w-100 rounded-pill" data-bs-toggle="modal" data-bs-target="#settingsModal">
                 <i class="fa-solid fa-gear me-1"></i>Настройки группы
             </button>
+            {% endif %}
         </div>
         {% endif %}
     </div>
@@ -89,7 +111,7 @@
             <img src="{{ group.get_avatar_url }}" class="chat-header-avatar" alt="">
             <div class="min-width-0">
                 <h6 class="text-truncate">{{ group.name }}</h6>
-                <div class="chat-header-sub" id="chat-header-status">{{ members|length }} участников • Групповой чат</div>
+                <div class="chat-header-sub" id="chat-header-status">{{ members|length|ru_plural:"участник,участника,участников" }} • Групповой чат</div>
             </div>
         </div>
 
@@ -146,6 +168,7 @@
     </div>
 </div>
 
+{% if can_edit_group %}
 <div class="modal fade" id="settingsModal" tabindex="-1">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
@@ -193,6 +216,11 @@
     </div>
 </div>
 
+    </div>
+</div>
+{% endif %}
+
+{% if can_add_members %}
 <div class="modal fade" id="addModal" tabindex="-1">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
@@ -213,11 +241,47 @@
         </div>
     </div>
 </div>
+{% endif %}
+
+{% if can_manage_roles %}
+<div class="modal fade" id="permissionsModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header modal-header-gradient">
+                <h5 class="modal-title mb-0"><i class="fa-solid fa-sliders me-2"></i><span id="permissions-modal-title">Права администратора</span></h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+            </div>
+            <div class="modal-body p-4">
+                <p class="text-muted small mb-3">Пользователь: <strong id="permissions-target-name"></strong></p>
+                <input type="hidden" id="permissions-target-id" value="">
+                <div class="d-flex flex-column gap-2 mb-3" id="permissions-list">
+                    {% for perm_key, perm_label in permission_choices %}
+                    <label class="form-check d-flex align-items-start gap-2 mb-0">
+                        <input class="form-check-input mt-1 permission-checkbox" type="checkbox"
+                               value="{{ perm_key }}" data-perm="{{ perm_key }}">
+                        <span>{{ perm_label }}</span>
+                    </label>
+                    {% endfor %}
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill" id="permissions-select-all">
+                    <i class="fa-solid fa-check-double me-1"></i>Выбрать все
+                </button>
+            </div>
+            <div class="modal-footer border-0">
+                <button type="button" class="btn btn-outline-secondary rounded-pill px-4" data-bs-dismiss="modal">Отмена</button>
+                <button type="button" class="btn btn-primary rounded-pill px-4" id="permissions-save-btn">
+                    <i class="fa-solid fa-check me-1"></i>Сохранить
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
 
 {% endblock %}
 
 {% block scripts %}
 <script src="{% static 'js/chat-history.js' %}?v=20261216"></script>
 <script src="{% static 'js/chat-messages.js' %}?v=20261217-3"></script>
-<script src="{% static 'js/chat-group.js' %}?v=20261217-1"></script>
+<script src="{% static 'js/chat-group.js' %}?v=20261217-3"></script>
 {% endblock %}

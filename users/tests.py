@@ -281,6 +281,33 @@ class RegistrationFormTests(TestCase):
         self.assertFalse(form.is_valid())
         self.assertIn('nick', form.errors)
 
+    def test_username_length_limits(self):
+        cases = {
+            'abcd': False,
+            'abcde': True,
+            'a' * 25: True,
+            'a' * 26: False,
+        }
+        for username, expected in cases.items():
+            with self.subTest(length=len(username)):
+                form = RegistrationForm(data={
+                    'username': username,
+                    'password1': 'complexpassword123',
+                    'password2': 'complexpassword123',
+                })
+                self.assertIs(form.is_valid(), expected)
+
+    def test_nick_max_length(self):
+        for nick, expected in [('a' * 35, True), ('a' * 36, False)]:
+            with self.subTest(length=len(nick)):
+                form = RegistrationForm(data={
+                    'username': 'newuser',
+                    'nick': nick,
+                    'password1': 'complexpassword123',
+                    'password2': 'complexpassword123',
+                })
+                self.assertIs(form.is_valid(), expected)
+
 
 class ChangeUsernameFormTests(TestCase):
     def setUp(self):
@@ -291,6 +318,20 @@ class ChangeUsernameFormTests(TestCase):
         form = ChangeUsernameForm(data={'username': 'taken'}, user=self.user)
         self.assertFalse(form.is_valid())
         self.assertIn('занят', str(form.errors))
+
+    def test_change_username_length_limits(self):
+        cases = {
+            'abcd': False,
+            'abcde': True,
+            'a' * 25: True,
+            'a' * 26: False,
+        }
+        for username, expected in cases.items():
+            with self.subTest(length=len(username)):
+                form = ChangeUsernameForm(
+                    data={'username': username}, user=self.user,
+                )
+                self.assertIs(form.is_valid(), expected)
 
 
 class AuthViewTests(TestCase):
@@ -378,6 +419,18 @@ class ProfileViewTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.user.refresh_from_db()
         self.assertEqual(self.user.nick, 'newnick')
+
+    def test_profile_nick_max_length(self):
+        response = self.client.post('/profile/', {'nick': 'a' * 36})
+        self.assertEqual(response.status_code, 302)
+        self.user.refresh_from_db()
+        self.assertIsNone(self.user.nick)
+
+        nick = 'a' * 35
+        response = self.client.post('/profile/', {'nick': nick})
+        self.assertEqual(response.status_code, 302)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.nick, nick)
 
     def test_profile_update_email(self):
         response = self.client.post('/profile/', {'email': 'new@test.com'})

@@ -1767,10 +1767,20 @@ a:hover .user-name { color: var(--text); }
 .message-footer {
     display: flex;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: space-between;
     gap: 6px;
     margin-top: 4px;
     min-height: 22px;
+}
+
+/* Время всегда у левого края пузыря, кнопки действий — у правого,
+   напротив времени. Так время не уезжает к середине длинного текста. */
+.message-footer .message-time {
+    margin-right: auto;
+}
+
+.message-footer .message-actions {
+    margin-left: auto;
 }
 
 .message-time {

@@ -62,8 +62,27 @@ def message_belongs_to_user(message, user):
 def render_message_html(message, user):
     """Рендерит одно сообщение/пост так, как его должен видеть ``user``."""
     if message.group_id is not None:
+        from chat.models import Group, GroupMember
+        from chat.utils.group_permissions import (
+            group_permissions_for_user, annotate_message_deletions,
+        )
+
         template_name = 'parts/group_message_list.html'
-        context = {'messages': [message], 'user': user}
+        membership = GroupMember.objects.filter(
+            group_id=message.group_id, user=user).first()
+        group = Group.objects.filter(id=message.group_id).only('owner_id').first()
+        perms = group_permissions_for_user(
+            user, message.group_id, membership=membership,
+            owner_id=group.owner_id if group else None,
+        )
+        messages = annotate_message_deletions(
+            [message], user, group,
+            actor_membership=membership, actor_perms=perms,
+        ) if group else [message]
+        context = {
+            'messages': messages,
+            'user': user,
+        }
     elif message.channel_id is not None:
         template_name = 'parts/channel_post_list.html'
         context = {'posts': [message], 'user': user}

@@ -6,9 +6,13 @@ const groupId = root.dataset.groupId;
 const urls = {
     setRole: root.dataset.setRoleUrl,
     removeMember: root.dataset.removeMemberUrl,
+    muteMember: root.dataset.muteMemberUrl,
     updateGroup: root.dataset.updateGroupUrl,
     addMember: root.dataset.addMemberUrl
 };
+const actorPerms = new Set(
+    (root.dataset.actorPerms || '').split(',').filter(Boolean)
+);
 
 window.initChatMessages({
     pollStateName: 'pollGroupState',
@@ -22,9 +26,12 @@ window.initChatMessages({
 });
 
 // ===== УПРАВЛЕНИЕ =====
-window.changeRole = (uid, role) => {
+window.changeRole = (uid, role, permissions) => {
     const roleName = role === 'admin' ? 'администратором' : 'обычным участником';
-    if (!confirm(`Сделать пользователя ${roleName}?`)) return;
+    if (!confirm(`Сделать пользователя ${roleName}?`)) return false;
+
+    const body = { group_id: groupId, user_id: uid, role: role };
+    if (permissions !== undefined) body.permissions = permissions;
 
     fetch(urls.setRole, {
         method: 'POST',
@@ -32,7 +39,29 @@ window.changeRole = (uid, role) => {
             'X-CSRFToken': window.chatGetCSRFToken(),
             'Content-Type': 'application/json'
         },
-        body: JSON.stringify({ group_id: groupId, user_id: uid, role: role })
+        body: JSON.stringify(body)
+    })
+    .then(r => r.json())
+    .then(d => {
+        if (d.status === 'ok') location.reload();
+        else alert('Ошибка: ' + (d.error || d.message));
+    })
+    .catch(() => {
+        alert('Ошибка сети');
+    });
+    return true;
+};
+
+window.muteMember = (uid, muted) => {
+    const question = muted ? 'Заблокировать участника?' : 'Разблокировать участника?';
+    if (!confirm(question)) return;
+    fetch(urls.muteMember, {
+        method: 'POST',
+        headers: {
+            'X-CSRFToken': window.chatGetCSRFToken(),
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ group_id: groupId, user_id: uid, muted: muted })
     })
     .then(r => r.json())
     .then(d => {
@@ -154,10 +183,75 @@ document.querySelectorAll('[data-change-role]').forEach(function(button) {
     });
 });
 
+document.querySelectorAll('[data-mute-member]').forEach(function(button) {
+    button.addEventListener('click', function() {
+        window.muteMember(
+            button.dataset.muteMember,
+            button.dataset.muted === '1'
+        );
+    });
+});
+
 document.querySelectorAll('[data-remove-member]').forEach(function(button) {
     button.addEventListener('click', function() {
         window.removeMember(button.dataset.removeMember);
     });
+});
+
+// ===== МОДАЛ ПРАВ АДМИНИСТРАТОРА =====
+const permissionsModalEl = document.getElementById('permissionsModal');
+const permissionsTargetId = document.getElementById('permissions-target-id');
+const permissionsTargetName = document.getElementById('permissions-target-name');
+const permissionsModalTitle = document.getElementById('permissions-modal-title');
+const permissionCheckboxes = Array.from(
+    document.querySelectorAll('.permission-checkbox')
+);
+
+document.querySelectorAll('[data-open-permissions]').forEach(function(button) {
+    button.addEventListener('click', function() {
+        const mode = button.dataset.mode || 'promote';
+        const current = (button.dataset.currentPerms || '')
+            .split(',').filter(Boolean);
+        if (permissionsTargetId) permissionsTargetId.value = button.dataset.openPermissions;
+        if (permissionsTargetName) permissionsTargetName.textContent = button.dataset.username || '';
+        if (permissionsModalTitle) {
+            permissionsModalTitle.textContent = mode === 'edit'
+                ? 'Права администратора'
+                : 'Сделать администратором';
+        }
+        permissionCheckboxes.forEach(function(checkbox) {
+            const allowed = actorPerms.has(checkbox.value);
+            checkbox.disabled = !allowed;
+            checkbox.checked = allowed && (
+                mode === 'promote' || current.includes(checkbox.value)
+            );
+        });
+        if (permissionsModalEl && window.bootstrap) {
+            window.bootstrap.Modal.getOrCreateInstance(permissionsModalEl).show();
+        }
+    });
+});
+
+document.getElementById('permissions-select-all')?.addEventListener('click', function() {
+    permissionCheckboxes.forEach(function(checkbox) {
+        if (!checkbox.disabled) checkbox.checked = true;
+    });
+});
+
+document.getElementById('permissions-save-btn')?.addEventListener('click', function() {
+    if (!permissionsTargetId || !permissionsTargetId.value) return;
+    const selected = permissionCheckboxes
+        .filter(function(checkbox) { return checkbox.checked && !checkbox.disabled; })
+        .map(function(checkbox) { return checkbox.value; });
+    const started = window.changeRole(
+        permissionsTargetId.value, 'admin', selected
+    );
+    if (started) {
+        const modal = permissionsModalEl && window.bootstrap
+            ? window.bootstrap.Modal.getInstance(permissionsModalEl)
+            : null;
+        if (modal) modal.hide();
+    }
 });
 
 })();

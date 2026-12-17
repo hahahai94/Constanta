@@ -64,8 +64,8 @@
                         <label class="form-label fw-semibold">Имя пользователя</label>
                         <input type="text" name="username" class="form-control form-control-lg"
                                value="{{ form.username.value|default:'' }}" required
-                               placeholder="Придумайте логин" minlength="3" maxlength="150">
-                        <small class="text-muted">3-150 символов, только буквы, цифры и @/./+/-/_</small>
+                               placeholder="Придумайте логин" minlength="5" maxlength="25">
+                        <small class="text-muted">От 5 до 25 символов, только буквы, цифры и @/./+/-/_</small>
                     </div>
 
                     <div class="mb-3">

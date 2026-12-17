@@ -6,12 +6,18 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models.signals import post_delete, post_save
 from django.contrib.auth.models import AbstractUser
+from django.contrib.auth.validators import UnicodeUsernameValidator
+from django.core.validators import MinLengthValidator
 from django.dispatch import receiver
+from django.utils.translation import gettext_lazy as _
 
 from chat.utils.uploads import user_avatar_upload_to
 from users.presence import is_user_online
 
 NICK_PATTERN = re.compile(r'^[A-Za-z0-9_]+$')
+USERNAME_MIN_LENGTH = 5
+USERNAME_MAX_LENGTH = 25
+NICK_MAX_LENGTH = 35
 
 
 def validate_nick(value):
@@ -29,8 +35,24 @@ def validate_nick(value):
 
 
 class User(AbstractUser):
+    username = models.CharField(
+        _('username'),
+        max_length=USERNAME_MAX_LENGTH,
+        unique=True,
+        help_text=(
+            f'От {USERNAME_MIN_LENGTH} до {USERNAME_MAX_LENGTH} символов. '
+            'Только буквы, цифры и @/./+/-/_.'
+        ),
+        validators=[
+            UnicodeUsernameValidator(),
+            MinLengthValidator(USERNAME_MIN_LENGTH),
+        ],
+        error_messages={
+            'unique': 'Пользователь с таким логином уже существует.',
+        },
+    )
     nick = models.CharField(
-        max_length=50, unique=True, null=True, blank=True,
+        max_length=NICK_MAX_LENGTH, unique=True, null=True, blank=True,
         validators=[validate_nick],
     )
     avatar = models.ImageField(upload_to=user_avatar_upload_to, null=True, blank=True)

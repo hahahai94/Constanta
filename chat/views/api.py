@@ -35,6 +35,12 @@ from chat.utils.notifications import (
     notify_message_recipients,
 )
 from chat.utils.uploads import detect_attachment_type, normalize_avatar, normalize_upload
+from chat.utils.group_permissions import (
+    group_permissions_for_user,
+    normalize_permissions,
+    can_delete_message,
+    annotate_message_deletions,
+)
 
 logger = logging.getLogger(__name__)
 User = get_user_model()
@@ -267,7 +273,10 @@ def api_update_group(request, group_id):
 
     group = get_object_or_404(Group, id=group_id)
 
-    if group.owner != request.user:
+    membership = GroupMember.objects.filter(group=group, user=request.user).first()
+    actor_perms = group_permissions_for_user(
+        request.user, group.id, membership=membership, owner_id=group.owner_id)
+    if 'edit_group' not in actor_perms:
         return JsonResponse({'status': 'error', 'message': 'Нет прав'}, status=403)
 
     try:
@@ -327,8 +336,12 @@ def api_add_member(request):
 
         group = get_object_or_404(Group, id=group_id)
         membership = GroupMember.objects.filter(group=group, user=request.user).first()
+        actor_perms = group_permissions_for_user(
+            request.user, group.id, membership=membership,
+            owner_id=group.owner_id,
+        )
 
-        if not membership or membership.role not in ['owner', 'admin']:
+        if 'add_members' not in actor_perms:
             return JsonResponse({'status': 'error', 'message': 'Нет прав'}, status=403)
 
         max_members = getattr(settings, 'MAX_GROUP_MEMBERS', 500)
@@ -370,8 +383,14 @@ def api_set_role(request):
 
         group = get_object_or_404(Group, id=group_id)
         target_user = get_object_or_404(User, id=user_id)
+        actor_membership = GroupMember.objects.filter(
+            group=group, user=request.user).first()
+        actor_perms = group_permissions_for_user(
+            request.user, group.id, membership=actor_membership,
+            owner_id=group.owner_id,
+        )
 
-        if group.owner != request.user:
+        if 'manage_roles' not in actor_perms:
             return JsonResponse({'status': 'error', 'message': 'Нет прав'}, status=403)
 
         # Роль проверяется по модели: `choices` — валидация формы, а не
@@ -385,10 +404,49 @@ def api_set_role(request):
 
         if target_user == group.owner:
             return JsonResponse({'status': 'error', 'message': 'Нельзя менять роль владельца'}, status=400)
+        if target_user == request.user:
+            return JsonResponse({'status': 'error', 'message': 'Нельзя менять свою роль'}, status=400)
 
         membership = GroupMember.objects.get(group=group, user=target_user)
+        actor_is_owner = group.owner_id == request.user.id
+        target_perms = set(membership.permissions or []) & set(GroupMember.PERMISSION_KEYS)
+
+        try:
+            requested_perms = normalize_permissions(data.get('permissions')) \
+                if 'permissions' in data else None
+        except ValueError as exc:
+            return JsonResponse({'status': 'error', 'message': str(exc)}, status=400)
+
+        if not actor_is_owner:
+            if membership.role == 'admin' and not (target_perms <= actor_perms):
+                return JsonResponse(
+                    {'status': 'error', 'message': 'Недостаточно прав для изменения этого администратора'},
+                    status=403,
+                )
+            if new_role == 'admin':
+                wanted = set(requested_perms) if requested_perms is not None else set(actor_perms)
+                if not (wanted <= actor_perms):
+                    return JsonResponse(
+                        {'status': 'error', 'message': 'Нельзя выдать права, которых нет у вас'},
+                        status=403,
+                    )
+            if new_role == 'muted' and 'mute_members' not in actor_perms:
+                return JsonResponse({'status': 'error', 'message': 'Нет прав блокировать участников'}, status=403)
+            if membership.role == 'muted' and new_role == 'member' and 'mute_members' not in actor_perms:
+                return JsonResponse({'status': 'error', 'message': 'Нет прав разблокировать участников'}, status=403)
+
+        if new_role == 'admin':
+            if requested_perms is None:
+                if actor_is_owner:
+                    membership.permissions = list(GroupMember.PERMISSION_KEYS)
+                else:
+                    membership.permissions = sorted(set(actor_perms) & set(GroupMember.PERMISSION_KEYS))
+            else:
+                membership.permissions = requested_perms
+        else:
+            membership.permissions = []
         membership.role = new_role
-        membership.save()
+        membership.save(update_fields=['role', 'permissions'])
 
         return JsonResponse({'status': 'ok'})
 
@@ -416,21 +474,86 @@ def api_remove_member(request):
         group = get_object_or_404(Group, id=group_id)
         target_user = get_object_or_404(User, id=user_id)
         membership = GroupMember.objects.filter(group=group, user=request.user).first()
+        actor_perms = group_permissions_for_user(
+            request.user, group.id, membership=membership,
+            owner_id=group.owner_id,
+        )
 
-        if not membership or membership.role not in ['owner', 'admin']:
+        if 'remove_members' not in actor_perms:
             return JsonResponse({'status': 'error', 'message': 'Нет прав'}, status=403)
 
         if target_user == group.owner:
             return JsonResponse({'status': 'error', 'message': 'Нельзя удалить владельца'}, status=400)
 
+        target_membership = GroupMember.objects.filter(
+            group=group, user=target_user).first()
+        if target_membership is None:
+            return JsonResponse({'status': 'error', 'message': 'Участник не найден в группе'}, status=404)
+        if membership.role != 'owner' and target_membership.role not in ('member', 'muted'):
+            return JsonResponse(
+                {'status': 'error', 'message': 'Нельзя удалить администратора'},
+                status=403,
+            )
+
         mark_conversation_read(target_user, f'group:{group.id}')
-        GroupMember.objects.filter(group=group, user=target_user).delete()
+        target_membership.delete()
         return JsonResponse({'status': 'ok'})
 
     except Http404:
         raise
     except Exception:
         logger.exception('Failed to remove member')
+        return JsonResponse({'status': 'error', 'message': 'Ошибка сервера'}, status=400)
+
+
+@login_required
+@rate_limit('api_mute_member', limit=10, period=60)
+def api_mute_member(request):
+    """Блокировка и разблокировка обычного участника группы."""
+    if request.method != 'POST':
+        return JsonResponse({'status': 'error', 'message': 'Только POST'}, status=405)
+
+    try:
+        data = json.loads(request.body)
+        group_id = data.get('group_id')
+        user_id = data.get('user_id')
+        muted = bool(data.get('muted'))
+
+        group = get_object_or_404(Group, id=group_id)
+        target_user = get_object_or_404(User, id=user_id)
+        membership = GroupMember.objects.filter(group=group, user=request.user).first()
+        actor_perms = group_permissions_for_user(
+            request.user, group.id, membership=membership,
+            owner_id=group.owner_id,
+        )
+        if 'mute_members' not in actor_perms:
+            return JsonResponse(
+                {'status': 'error', 'message': 'Нет прав блокировать участников'},
+                status=403,
+            )
+        if target_user == group.owner:
+            return JsonResponse(
+                {'status': 'error', 'message': 'Нельзя заблокировать владельца'}, status=400)
+        target_membership = GroupMember.objects.filter(
+            group=group, user=target_user).first()
+        if target_membership is None:
+            return JsonResponse(
+                {'status': 'error', 'message': 'Участник не найден в группе'}, status=404)
+        if target_membership.role not in ('member', 'muted'):
+            return JsonResponse(
+                {'status': 'error', 'message': 'Нельзя заблокировать администратора'},
+                status=403,
+            )
+
+        target_membership.role = 'muted' if muted else 'member'
+        target_membership.permissions = []
+        target_membership.save(update_fields=['role', 'permissions'])
+        return JsonResponse({'status': 'ok'})
+
+    except Http404:
+        raise
+    except Exception:
+        logger.exception('Failed to mute member')
         return JsonResponse({'status': 'error', 'message': 'Ошибка сервера'}, status=400)
 
 
@@ -463,9 +586,9 @@ def delete_message(request, message_id):
         return JsonResponse({'status': 'error', 'message': 'Только POST'}, status=405)
 
     msg = get_object_or_404(Message, id=message_id, is_deleted=False)
-    if msg.sender_id != request.user.id:
+    if not can_delete_message(msg, request.user):
         return JsonResponse(
-            {'status': 'error', 'message': 'Можно удалять только свои сообщения'},
+            {'status': 'error', 'message': 'Нет прав на удаление этого сообщения'},
             status=403,
         )
 
@@ -642,8 +765,12 @@ def api_poll(request):
         except ValidationError:
             return JsonResponse(
                 {'status': 'error', 'message': 'Неверный group_id'}, status=400)
-        if not GroupMember.objects.filter(group=group, user=user).exists():
+        group_membership = GroupMember.objects.filter(
+            group=group, user=user).first()
+        if group_membership is None:
             return JsonResponse({'status': 'error', 'message': 'Нет доступа'}, status=403)
+        group_perms = group_permissions_for_user(
+            user, group.id, membership=group_membership, owner_id=group.owner_id)
         messages_qs = Message.objects.filter(
             group=group, is_deleted=False
         ).order_by('created_at', 'id')
@@ -680,6 +807,11 @@ def api_poll(request):
     # отдаёт самые старые из новых, а курсор указывает на последнее отданное
     # сообщение — клиент продолжит с него и ничего не потеряет.
     messages = list(messages_qs[:POLL_MAX_MESSAGES])
+    if group_id:
+        messages = annotate_message_deletions(
+            messages, user, group, actor_membership=group_membership,
+            actor_perms=group_perms,
+        )
 
     last_message = messages[-1] if messages else None
     newest_cursor = _format_poll_cursor(last_message) if last_message else ''

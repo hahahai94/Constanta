@@ -29,7 +29,8 @@
                         <label class="form-label fw-bold">Новый логин</label>
                         <input type="text" name="username" class="form-control-modern{% if form.username.errors %} is-invalid{% endif %}" 
                                value="{{ form.username.value|default:'' }}" 
-                               placeholder="Латиница, цифры, подчёркивание" required>
+                               placeholder="От 5 до 25 символов" required minlength="5" maxlength="25">
+                        <small class="text-muted">От 5 до 25 символов. Только буквы, цифры и @/./+/-/_</small>
                         {% if form.username.errors %}
                         <div class="invalid-feedback d-block">
                             {% for error in form.username.errors %}{{ error }}{% endfor %}

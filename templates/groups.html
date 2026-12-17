@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% load static %}
+{% load custom_filters %}
 
 {% block title %}Группы — Constanta{% endblock %}
 
@@ -24,7 +25,7 @@
                             <span class="badge badge-accent">{{ membership.unread_count }}</span>
                             {% endif %}
                         </div>
-                        <small class="text-muted">{{ membership.members_count }} участников</small>
+                        <small class="text-muted">{{ membership.members_count|ru_plural:"участник,участника,участников" }}</small>
                     </div>
                 </div>
                 <p class="text-muted small flex-grow-1">{{ membership.group.description|truncatewords:15 }}</p>

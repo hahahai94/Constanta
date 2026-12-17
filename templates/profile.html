@@ -35,7 +35,8 @@
 
                         <div class="mb-3">
                             <label class="form-label fw-bold" for="profile-nick"><i class="fa-solid fa-tag me-1"></i>Ник / Имя</label>
-                            <input type="text" id="profile-nick" name="nick" class="form-control-modern w-100" value="{{ user.nick|default:'' }}">
+                            <input type="text" id="profile-nick" name="nick" class="form-control-modern w-100" value="{{ user.nick|default:'' }}" maxlength="35">
+                            <small class="text-muted">До 35 символов. Только латинские буквы, цифры и подчёркивание</small>
                         </div>
 
                         <div class="mb-3">

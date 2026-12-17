@@ -25,6 +25,25 @@ class UserAdminTests(TestCase):
         response = self.client.get('/admin/users/user/')
         self.assertEqual(response.status_code, 200)
 
+    def test_admin_add_user_username_limits(self):
+        data = {
+            'usable_password': 'true',
+            'password1': 'StrongPass123!',
+            'password2': 'StrongPass123!',
+        }
+        for username in ('abcd', 'a' * 26):
+            response = self.client.post(
+                '/admin/users/user/add/', {'username': username, **data},
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertFalse(User.objects.filter(username=username).exists())
+
+        response = self.client.post(
+            '/admin/users/user/add/', {'username': 'abcde', **data},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(User.objects.filter(username='abcde').exists())
+
     def test_admin_banned_ip_list(self):
         response = self.client.get('/admin/users/bannedip/')
         self.assertEqual(response.status_code, 200)

@@ -52,6 +52,32 @@ def mention_class(user_id, mentions_json):
 
 
 @register.filter
+def ru_plural(value, forms):
+    """Форматирует число с русским окончанием.
+
+    ``forms`` — три формы через запятую: «участник,участника,участников».
+    """
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return value
+    forms = str(forms).split(',')
+    if len(forms) < 3:
+        return f'{number} {forms[0].strip()}' if forms else number
+    one, few, many = (form.strip() for form in forms[:3])
+    n = abs(number)
+    if 11 <= n % 100 <= 14:
+        word = many
+    elif n % 10 == 1:
+        word = one
+    elif 2 <= n % 10 <= 4:
+        word = few
+    else:
+        word = many
+    return f'{number} {word}'
+
+
+@register.filter
 def render_mentions(content):
     """Подсвечивает `@упоминания`, экранируя остальной текст.
 

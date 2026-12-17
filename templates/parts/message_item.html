@@ -45,7 +45,7 @@
                         data-reply-author="{{ msg.sender.username }}"
                         data-reply-text="{{ msg.preview_text|default:'Вложение' }}"
                         title="Ответить" aria-label="Ответить"><i class="fa-solid fa-reply"></i></button>
-                {% if msg.sender == user %}
+                {% if msg.can_delete or msg.sender == user %}
                 <button type="button" class="delete-btn"
                         data-delete-id="{{ msg.id }}" title="Удалить сообщение"
                         aria-label="Удалить сообщение"><i class="fa-solid fa-trash"></i></button>

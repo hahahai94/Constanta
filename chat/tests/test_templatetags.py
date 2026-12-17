@@ -96,6 +96,39 @@ class CustomFilterTests(TestCase):
         result = t.render(Context({'uid': '1'}))
         self.assertEqual(result, '')
 
+    def test_ru_plural_participants(self):
+        forms = 'участник,участника,участников'
+        t = Template(
+            '{% load custom_filters %}'
+            '{{ count|ru_plural:"' + forms + '" }}'
+        )
+        cases = {
+            0: '0 участников',
+            1: '1 участник',
+            2: '2 участника',
+            4: '4 участника',
+            5: '5 участников',
+            11: '11 участников',
+            12: '12 участников',
+            14: '14 участников',
+            21: '21 участник',
+            22: '22 участника',
+            25: '25 участников',
+            101: '101 участник',
+            111: '111 участников',
+        }
+        for count, expected in cases.items():
+            with self.subTest(count=count):
+                result = t.render(Context({'count': count}))
+                self.assertEqual(result, expected)
+
+    def test_ru_plural_invalid_value_passthrough(self):
+        t = Template(
+            '{% load custom_filters %}'
+            '{{ count|ru_plural:"участник,участника,участников" }}'
+        )
+        self.assertEqual(t.render(Context({'count': None})), 'None')
+
 
 class RenderMentionsTests(TestCase):
     """П-16: разметка упоминаний собирается при отображении, а не при записи."""

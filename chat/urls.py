@@ -26,6 +26,7 @@ urlpatterns = [
     path('download/<uuid:message_id>/', views.download_attachment, name='download_attachment'),
     path('api/message/<uuid:message_id>/delete/', views.delete_message, name='api_delete_message'),
     path('api/set-role/', views.api_set_role, name='api_set_role'),
+    path('api/mute-member/', views.api_mute_member, name='api_mute_member'),
     path('api/remove-member/', views.api_remove_member, name='api_remove_member'),
     path('api/add-member/', views.api_add_member, name='api_add_member'),
     path('groups/<uuid:group_id>/settings/', views.api_update_group, name='api_update_group'),
