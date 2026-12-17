@@ -41,7 +41,7 @@
             <img src="{{ active_user.get_avatar_url }}" class="chat-header-avatar" alt="">
             <div class="min-width-0">
                 <h6 class="text-truncate">{{ active_user.get_display_name|default:active_user.username }}</h6>
-                <div class="chat-header-sub">{{ active_user|user_status }}</div>
+                <div class="chat-header-sub" id="chat-header-status">{{ active_user|user_status }}</div>
             </div>
         </div>
 
@@ -57,7 +57,7 @@
         </div>
 
         <!-- Сообщения (скролл только здесь!) -->
-        <div class="messages-area" id="messages-container">
+        <div class="messages-area" id="messages-container" data-current-user-id="{{ request.user.id }}">
             {% if has_earlier %}
             <div class="text-center mb-3" id="load-earlier-container">
                 <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3"
@@ -118,7 +118,7 @@
 {% block scripts %}
 {% if active_user %}
 <script src="{% static 'js/chat-history.js' %}?v=20261216"></script>
-<script src="{% static 'js/chat-messages.js' %}?v=20261216-1"></script>
-<script src="{% static 'js/chat-private.js' %}?v=20261216-5"></script>
+<script src="{% static 'js/chat-messages.js' %}?v=20261217-3"></script>
+<script src="{% static 'js/chat-private.js' %}?v=20261217-1"></script>
 {% endif %}
 {% endblock %}

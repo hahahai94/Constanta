@@ -3,7 +3,6 @@ import os
 import json
 import logging
 import re
-import uuid
 from urllib.parse import quote
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
@@ -11,15 +10,22 @@ from django.core.exceptions import ValidationError
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.db.models import Q
 from django.urls import reverse
-from django.utils import timezone
-from django.utils.dateparse import parse_datetime
 from django.views.decorators.cache import never_cache
 from chat.models import Group, Message, GroupMember, Channel, ChannelMember
+from chat.realtime import (
+    broadcast_message_created,
+    broadcast_message_deleted,
+)
 from chat.utils import (
     create_notification, normalize_conversation_name, normalize_description,
     parse_mentions,
+)
+from chat.utils.cursors import (
+    format_poll_cursor as _format_poll_cursor,
+    parse_poll_cursor as _parse_poll_cursor,
 )
 from users.ratelimit import rate_limit
 from chat.utils.notifications import (
@@ -40,37 +46,6 @@ POLL_MAX_MESSAGES = 200
 # Логика определения типа переехала в chat/utils/uploads.py; алиас сохранён,
 # потому что на него опираются тесты.
 _detect_attachment_type = detect_attachment_type
-
-
-def _format_poll_cursor(message):
-    """Курсор polling: метка времени и UUID для однозначного порядка.
-
-    Одна только метка времени не различает сообщения, созданные в одну и ту
-    же микросекунду; UUID в составе курсора служит tie-breaker'ом.
-    """
-    return f'{message.created_at.isoformat()}|{message.id}'
-
-
-def _parse_poll_cursor(raw):
-    """Возвращает ``(created_at, message_id)``.
-
-    Старый формат без ``|id`` тоже принимается — тогда id равен ``None`` и
-    сравнение идёт только по времени. Бросает ``ValueError`` при мусоре.
-    """
-    timestamp_part, separator, id_part = raw.partition('|')
-    after_dt = parse_datetime(timestamp_part)
-    if after_dt is None:
-        raise ValueError('invalid cursor timestamp')
-    if timezone.is_naive(after_dt):
-        after_dt = timezone.make_aware(after_dt)
-
-    after_id = None
-    if separator:
-        try:
-            after_id = uuid.UUID(id_part)
-        except (ValueError, TypeError, AttributeError) as exc:
-            raise ValueError('invalid cursor id') from exc
-    return after_dt, after_id
 
 
 def _validate_attachment(attachment):
@@ -257,6 +232,8 @@ def send_message(request):
                 GroupMember.objects.filter(group_id=msg.group_id).values_list(
                     'user_id', flat=True),
             )
+
+        transaction.on_commit(lambda: broadcast_message_created(msg))
 
         from django.template.loader import render_to_string
         html = render_to_string(template_name, {
@@ -495,6 +472,7 @@ def delete_message(request, message_id):
     msg.is_deleted = True
     msg.save(update_fields=['is_deleted', 'updated_at'])
     adjust_notifications_after_message_delete(msg)
+    transaction.on_commit(lambda: broadcast_message_deleted(msg))
     return JsonResponse({'status': 'ok'})
 
 
@@ -603,6 +581,7 @@ def api_channel_post(request, channel_id):
             ChannelMember.objects.filter(channel_id=channel.id).values_list(
                 'user_id', flat=True),
         )
+        transaction.on_commit(lambda: broadcast_message_created(msg))
         return JsonResponse({'status': 'ok', 'cursor': _format_poll_cursor(msg)})
     except Exception:
         logger.exception('Failed to create channel post')

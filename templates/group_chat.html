@@ -89,7 +89,7 @@
             <img src="{{ group.get_avatar_url }}" class="chat-header-avatar" alt="">
             <div class="min-width-0">
                 <h6 class="text-truncate">{{ group.name }}</h6>
-                <div class="chat-header-sub">{{ members|length }} участников • Групповой чат</div>
+                <div class="chat-header-sub" id="chat-header-status">{{ members|length }} участников • Групповой чат</div>
             </div>
         </div>
 
@@ -104,7 +104,7 @@
             </div>
         </div>
 
-        <div class="messages-area" id="messages-container">
+        <div class="messages-area" id="messages-container" data-current-user-id="{{ request.user.id }}">
             {% if has_earlier %}
             <div class="text-center mb-3" id="load-earlier-container">
                 <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3"
@@ -218,6 +218,6 @@
 
 {% block scripts %}
 <script src="{% static 'js/chat-history.js' %}?v=20261216"></script>
-<script src="{% static 'js/chat-messages.js' %}?v=20261216-1"></script>
-<script src="{% static 'js/chat-group.js' %}?v=20261216-4"></script>
+<script src="{% static 'js/chat-messages.js' %}?v=20261217-3"></script>
+<script src="{% static 'js/chat-group.js' %}?v=20261217-1"></script>
 {% endblock %}

@@ -21,6 +21,8 @@ ALLOWED_HOSTS = env.list('ALLOWED_HOSTS', default=[
 CSRF_TRUSTED_ORIGINS = env.list('CSRF_TRUSTED_ORIGINS', default=[])
 
 INSTALLED_APPS = [
+    'daphne',
+    'channels',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -71,6 +73,7 @@ TEMPLATES = [
 ]
 
 WSGI_APPLICATION = 'Constanta.wsgi.application'
+ASGI_APPLICATION = 'Constanta.asgi.application'
 
 # Прогон тестов пишет загруженные файлы во временный каталог, а не в media/
 # проекта.
@@ -167,6 +170,26 @@ CACHES = {
         'LOCATION': CACHE_LOCATION,
     }
 }
+
+# WebSocket-слой. Локально и в тестах достаточно in-memory слоя; при запуске
+# нескольких процессов (daphne/gunicorn + workers) задайте REDIS_URL, чтобы
+# broadcast доходил до всех воркеров через общий Redis channel layer.
+REDIS_URL = env('REDIS_URL', default='')
+if REDIS_URL:
+    CHANNEL_LAYERS = {
+        'default': {
+            'BACKEND': 'channels_redis.core.RedisChannelLayer',
+            'CONFIG': {
+                'hosts': [REDIS_URL],
+            },
+        },
+    }
+else:
+    CHANNEL_LAYERS = {
+        'default': {
+            'BACKEND': 'channels.layers.InMemoryChannelLayer',
+        },
+    }
 
 # Доверять заголовку X-Forwarded-For только если приложение реально стоит за прокси.
 # Иначе клиент может подделать IP и обойти IP-бан / rate-limit.

@@ -12,6 +12,8 @@ const urls = {
 
 window.initChatMessages({
     pollStateName: 'pollGroupState',
+    wsPath: '/ws/chat/group/' + encodeURIComponent(groupId) + '/',
+    typingShowName: true,
     pollState: {
         cursor: window.latestCursor(),
         groupId: groupId,

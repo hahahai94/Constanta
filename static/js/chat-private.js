@@ -25,6 +25,7 @@
 
     window.initChatMessages({
         pollStateName: 'pollState',
+        wsPath: userId ? '/ws/chat/direct/' + encodeURIComponent(userId) + '/' : '',
         pollState: {
             cursor: window.latestCursor(),
             url: new URL(window.location.href),

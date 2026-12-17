@@ -1873,6 +1873,9 @@ a:hover .user-name { color: var(--text); }
 
 .composer-form { display: flex; align-items: center; gap: 8px; }
 
+/* «Печатает…» в шапке чата: заменяет онлайн/число участников. */
+.chat-header-sub.typing small { font-weight: 600; }
+
 .composer-btn {
     width: 42px;
     height: 42px;
