@@ -113,6 +113,10 @@
                 <h6 class="text-truncate">{{ group.name }}</h6>
                 <div class="chat-header-sub" id="chat-header-status">{{ members|length|ru_plural:"участник,участника,участников" }} • Групповой чат</div>
             </div>
+            <button type="button" class="dialog-panel-btn ms-auto" id="dialog-panel-btn"
+                    aria-controls="dialog-panel" aria-expanded="true" title="Свойства диалога">
+                <i class="fa-solid fa-circle-info"></i>
+            </button>
         </div>
 
         <!-- Панель ответа -->
@@ -166,6 +170,7 @@
             <div id="emoji-picker"></div>
         </div>
     </div>
+    {% include 'parts/dialog_panel.html' %}
 </div>
 
 {% if can_edit_group %}
@@ -213,9 +218,6 @@
                 </button>
             </div>
         </div>
-    </div>
-</div>
-
     </div>
 </div>
 {% endif %}
@@ -282,6 +284,6 @@
 
 {% block scripts %}
 <script src="{% static 'js/chat-history.js' %}?v=20261216"></script>
-<script src="{% static 'js/chat-messages.js' %}?v=20261217-3"></script>
+<script src="{% static 'js/chat-messages.js' %}?v=20261218-1"></script>
 <script src="{% static 'js/chat-group.js' %}?v=20261217-3"></script>
 {% endblock %}

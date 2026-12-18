@@ -1,18 +1,20 @@
 """Проверки интерфейса чата.
 
-Покрывают четыре изменения: переписка отдаётся целиком и прокручивается к
+Покрывают четыре изменения: на экране короткое окно истории и прокрутка к
 последнему сообщению, в списке чатов под ником появляется описание вложения,
 изображения открываются в полный экран и скачиваются, а превью в списке
 обновляется без перезагрузки страницы.
 """
 
 import json
+from datetime import timedelta
 from pathlib import Path
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.test import TestCase
+from django.utils import timezone
 from django.urls import reverse
 
 from chat.models import Group, GroupMember, Message
@@ -55,7 +57,7 @@ class MessagePreviewTextTests(TestCase):
 
 
 class WholeConversationTests(TestCase):
-    """Переписка показывается целиком, кнопки «Загрузить ещё» больше нет."""
+    """Длиннее окна история не рисуется целиком: сверху есть «Загрузить ещё»."""
 
     def setUp(self):
         self.user = User.objects.create_user(username='whole_user', password='123')
@@ -69,9 +71,10 @@ class WholeConversationTests(TestCase):
 
         response = self.client.get(reverse('main'), {'user_id': self.peer.id})
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.context['messages']), 35)
+        self.assertEqual(len(response.context['messages']), 30)
         self.assertContains(response, 'сообщение 34')
-        self.assertNotContains(response, 'Загрузить ещё')
+        self.assertNotContains(response, 'сообщение 0')
+        self.assertContains(response, 'Загрузить ещё')
 
     def test_all_group_messages_are_rendered(self):
         group = Group.objects.create(name='WholeGroup', owner=self.user)
@@ -81,8 +84,10 @@ class WholeConversationTests(TestCase):
 
         response = self.client.get(reverse('group_chat', args=[group.id]))
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.context['messages']), 35)
-        self.assertNotContains(response, 'Загрузить ещё')
+        self.assertEqual(len(response.context['messages']), 30)
+        self.assertContains(response, 'группа 34')
+        self.assertNotContains(response, 'группа 0')
+        self.assertContains(response, 'Загрузить ещё')
 
     def test_private_chat_script_is_loaded_once(self):
         response = self.client.get(reverse('main'), {'user_id': self.peer.id})
@@ -104,7 +109,7 @@ class WholeConversationTests(TestCase):
 
 
 class BoundedHistoryTests(TestCase):
-    """История ограничена 200 сообщениями, остальное — по кнопке (П-50)."""
+    """На экране короткое окно, остальное — по кнопке «Загрузить ещё»."""
 
     def setUp(self):
         self.user = User.objects.create_user(username='history_user', password='123')
@@ -112,15 +117,17 @@ class BoundedHistoryTests(TestCase):
         self.client.login(username='history_user', password='123')
 
     def test_private_history_is_limited_and_loads_earlier(self):
+        from chat.utils.history import MESSAGES_PER_PAGE
+        total = MESSAGES_PER_PAGE + 5
         Message.objects.bulk_create([
             Message(sender=self.peer, receiver=self.user, content=f'msg-{i:03d}')
-            for i in range(205)
+            for i in range(total)
         ])
 
         response = self.client.get(reverse('main'), {'user_id': self.peer.id})
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.context['messages']), 200)
-        self.assertContains(response, 'msg-204')
+        self.assertEqual(len(response.context['messages']), MESSAGES_PER_PAGE)
+        self.assertContains(response, f'msg-{total - 1:03d}')
         self.assertNotContains(response, 'msg-000')
         self.assertTrue(response.context['has_earlier'])
 
@@ -133,18 +140,38 @@ class BoundedHistoryTests(TestCase):
         self.assertFalse(data['has_earlier'])
         self.assertIn('msg-000', data['html'])
 
+    def test_private_window_keeps_the_newer_direction(self):
+        from chat.utils.history import MESSAGES_PER_PAGE
+        old = timezone.now() - timedelta(hours=2)
+        Message.objects.create(
+            sender=self.user, receiver=self.peer, content='old-out')
+        Message.objects.filter(content='old-out').update(created_at=old)
+        base = timezone.now()
+        for index in range(MESSAGES_PER_PAGE):
+            message = Message.objects.create(
+                sender=self.peer, receiver=self.user, content=f'new-{index:02d}')
+            Message.objects.filter(id=message.id).update(
+                created_at=base + timedelta(seconds=index))
+
+        response = self.client.get(reverse('main'), {'user_id': self.peer.id})
+        self.assertEqual(len(response.context['messages']), MESSAGES_PER_PAGE)
+        self.assertNotContains(response, 'old-out')
+        self.assertContains(response, f'new-{MESSAGES_PER_PAGE - 1:02d}')
+
     def test_group_history_is_limited_and_loads_earlier(self):
+        from chat.utils.history import MESSAGES_PER_PAGE
+        total = MESSAGES_PER_PAGE + 5
         group = Group.objects.create(name='HistoryGroup', owner=self.user)
         GroupMember.objects.create(group=group, user=self.user, role='owner')
         Message.objects.bulk_create([
             Message(sender=self.user, group=group, content=f'group-{i:03d}')
-            for i in range(205)
+            for i in range(total)
         ])
 
         response = self.client.get(reverse('group_chat', args=[group.id]))
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.context['messages']), 200)
-        self.assertContains(response, 'group-204')
+        self.assertEqual(len(response.context['messages']), MESSAGES_PER_PAGE)
+        self.assertContains(response, f'group-{total - 1:03d}')
         self.assertNotContains(response, 'group-000')
         self.assertTrue(response.context['has_earlier'])
 
@@ -219,6 +246,9 @@ class ImageViewerTests(TestCase):
             f'data-image-download="{reverse("download_attachment", args=[self.message.id])}"',
         )
         self.assertContains(response, 'data-image-name="photo.png"')
+        download = reverse('download_attachment', args=[self.message.id])
+        self.assertContains(response, f'{download}?inline=1&amp;thumb=1')
+        self.assertContains(response, f'data-image-viewer="{download}?inline=1"')
 
     def test_viewer_overlay_exists_on_every_page(self):
         for url in ('/auth/', reverse('profile')):
@@ -269,3 +299,53 @@ class SendResponsePreviewTests(TestCase):
         self.assertEqual(data['count'], 1)
         self.assertEqual(data['preview'], 'входящее')
         self.assertEqual(data['peer_id'], self.receiver.id)
+
+
+class DialogPanelTests(TestCase):
+    """Справа от переписки видна колонка свойств, без неё пустой экран."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username='panel_user', password='123')
+        self.peer = User.objects.create_user(
+            username='panel_peer', password='456', nick='PanelPeer', bio='любит чай')
+        self.client.login(username='panel_user', password='123')
+
+    def test_private_chat_shows_peer_facts(self):
+        response = self.client.get(reverse('main'), {'user_id': self.peer.id})
+        self.assertContains(response, 'id="dialog-panel"')
+        self.assertContains(response, 'id="dialog-panel-btn"')
+        self.assertContains(response, 'PanelPeer')
+        self.assertContains(response, '@panel_peer')
+        self.assertContains(response, 'любит чай')
+        self.assertContains(response, 'Личный диалог')
+        self.assertContains(response, reverse('public_profile', args=[self.peer.username]))
+
+    def test_private_bio_is_escaped(self):
+        self.peer.bio = '<b>секрет</b>'
+        self.peer.save(update_fields=['bio'])
+        response = self.client.get(reverse('main'), {'user_id': self.peer.id})
+        self.assertNotContains(response, '<b>секрет</b>')
+        self.assertContains(response, '&lt;b&gt;секрет&lt;/b&gt;')
+
+    def test_empty_screen_has_no_panel(self):
+        response = self.client.get(reverse('main'))
+        self.assertNotContains(response, 'id="dialog-panel"')
+
+    def test_group_chat_shows_description_and_members(self):
+        group = Group.objects.create(
+            name='Свойства', owner=self.user, description='пятничный чат')
+        GroupMember.objects.create(group=group, user=self.user, role='owner')
+        GroupMember.objects.create(group=group, user=self.peer, role='member')
+        response = self.client.get(reverse('group_chat', args=[group.id]))
+        self.assertContains(response, 'id="dialog-panel"')
+        self.assertContains(response, 'пятничный чат')
+        self.assertContains(response, 'Группа')
+        self.assertContains(response, 'PanelPeer')
+        self.assertContains(response, 'Владелец')
+
+    def test_stylesheet_collapses_panel_on_narrow_screens(self):
+        css = (Path(settings.BASE_DIR) / 'static' / 'css' / 'style.css').read_text(
+            encoding='utf-8')
+        self.assertIn('.dialog-panel', css)
+        self.assertIn('@media (max-width: 1099px)', css)
+        self.assertIn('.dialog-panel.show', css)

@@ -34,7 +34,13 @@ from chat.utils.notifications import (
     mark_conversation_read,
     notify_message_recipients,
 )
-from chat.utils.uploads import detect_attachment_type, normalize_avatar, normalize_upload
+from chat.utils.history import load_direct_after
+from chat.utils.uploads import (
+    detect_attachment_type,
+    image_preview_path,
+    normalize_avatar,
+    normalize_upload,
+)
 from chat.utils.group_permissions import (
     group_permissions_for_user,
     normalize_permissions,
@@ -45,9 +51,9 @@ from chat.utils.group_permissions import (
 logger = logging.getLogger(__name__)
 User = get_user_model()
 
-# Сколько новых сообщений отдавать за один опрос. Без ограничения запрос без
-# курсора выгружал все сообщения группы или канала.
-POLL_MAX_MESSAGES = 200
+# Сколько новых сообщений отдавать за один опрос. Пачка больше этого
+# догоняется следующими опросами, а не одним тяжёлым ответом.
+POLL_MAX_MESSAGES = 30
 
 # Логика определения типа переехала в chat/utils/uploads.py; алиас сохранён,
 # потому что на него опираются тесты.
@@ -558,7 +564,7 @@ def api_mute_member(request):
 
 
 def _user_can_access_message(msg, user):
-    """Доступ к вложению: отправитель/получатель, участник группы или подписчик канала.
+    """Доступ к вложению: участник переписки, группы, подписчик или публичный канал.
 
     Удалённое сообщение недоступно никому, включая отправителя (П-20).
     """
@@ -568,8 +574,11 @@ def _user_can_access_message(msg, user):
         return True
     if msg.group_id and GroupMember.objects.filter(group_id=msg.group_id, user=user).exists():
         return True
-    if msg.channel_id and ChannelMember.objects.filter(channel_id=msg.channel_id, user=user).exists():
-        return True
+    if msg.channel_id:
+        if Channel.objects.filter(id=msg.channel_id, is_private=False).exists():
+            return True
+        if ChannelMember.objects.filter(channel_id=msg.channel_id, user=user).exists():
+            return True
     return False
 
 
@@ -622,6 +631,18 @@ def download_attachment(request, message_id):
         if not (content_type or '').startswith(('image/', 'audio/', 'video/')):
             inline = False
             content_type = None
+
+    if inline and request.GET.get('thumb') == '1' and msg.attachment_type == 'image':
+        try:
+            preview = image_preview_path(
+                file_path, msg.attachment_hash or msg.id.hex)
+            response = FileResponse(open(preview, 'rb'), content_type='image/jpeg')
+            response['Content-Disposition'] = 'inline; filename="preview.jpg"'
+            response['X-Content-Type-Options'] = 'nosniff'
+            response['Cache-Control'] = 'private, max-age=86400'
+            return response
+        except (OSError, ValueError):
+            logger.exception('Не удалось собрать превью %s', msg.id)
 
     try:
         response = FileResponse(
@@ -740,6 +761,7 @@ def api_poll(request):
             return JsonResponse({'status': 'error', 'message': 'Неверный after'}, status=400)
 
     user = request.user
+    is_member = True
     user_id = request.GET.get('user_id')
     group_id = request.GET.get('group_id')
     channel_id = request.GET.get('channel_id')
@@ -752,12 +774,11 @@ def api_poll(request):
         except (ValueError, TypeError):
             return JsonResponse({'status': 'error', 'message': 'Неверный user_id'}, status=400)
         peer = get_object_or_404(User, id=user_id)
-        messages_qs = Message.objects.filter(
-            Q(sender=user, receiver=peer) | Q(sender=peer, receiver=user),
-            is_deleted=False,
-        ).order_by('created_at', 'id')
+        messages = load_direct_after(
+            user, peer, after_dt, after_id, POLL_MAX_MESSAGES)
         template_name = 'parts/message_list.html'
         conversation_key = f'direct:{peer.id}'
+        messages_qs = None
 
     elif group_id:
         try:
@@ -783,7 +804,8 @@ def api_poll(request):
         except ValidationError:
             return JsonResponse(
                 {'status': 'error', 'message': 'Неверный channel_id'}, status=400)
-        if not ChannelMember.objects.filter(channel=channel, user=user).exists():
+        is_member = ChannelMember.objects.filter(channel=channel, user=user).exists()
+        if channel.is_private and not is_member:
             return JsonResponse({'status': 'error', 'message': 'Нет доступа'}, status=403)
         messages_qs = Message.objects.filter(
             channel=channel, is_deleted=False
@@ -794,24 +816,25 @@ def api_poll(request):
     else:
         return JsonResponse({'status': 'error', 'message': 'Укажите user_id, group_id или channel_id'}, status=400)
 
-    if after_dt is not None:
-        if after_id is not None:
-            messages_qs = messages_qs.filter(
-                Q(created_at__gt=after_dt) |
-                Q(created_at=after_dt, id__gt=after_id)
-            )
-        else:
-            messages_qs = messages_qs.filter(created_at__gt=after_dt)
+    if messages_qs is not None:
+        if after_dt is not None:
+            if after_id is not None:
+                messages_qs = messages_qs.filter(
+                    Q(created_at__gt=after_dt) |
+                    Q(created_at=after_dt, id__gt=after_id)
+                )
+            else:
+                messages_qs = messages_qs.filter(created_at__gt=after_dt)
 
-    # Все выборки упорядочены по (created_at, id), поэтому ограничение
-    # отдаёт самые старые из новых, а курсор указывает на последнее отданное
-    # сообщение — клиент продолжит с него и ничего не потеряет.
-    messages = list(messages_qs[:POLL_MAX_MESSAGES])
-    if group_id:
-        messages = annotate_message_deletions(
-            messages, user, group, actor_membership=group_membership,
-            actor_perms=group_perms,
-        )
+        # Все выборки упорядочены по (created_at, id), поэтому ограничение
+        # отдаёт самые старые из новых, а курсор указывает на последнее отданное
+        # сообщение — клиент продолжит с него и ничего не потеряет.
+        messages = list(messages_qs[:POLL_MAX_MESSAGES])
+        if group_id:
+            messages = annotate_message_deletions(
+                messages, user, group, actor_membership=group_membership,
+                actor_perms=group_perms,
+            )
 
     last_message = messages[-1] if messages else None
     newest_cursor = _format_poll_cursor(last_message) if last_message else ''
@@ -829,8 +852,10 @@ def api_poll(request):
             'user': request.user,
         })
         # Пока чат открыт, его уведомления не должны копиться и показываться
-        # в других вкладках/на странице уведомлений.
-        mark_conversation_read(user, conversation_key)
+        # в других вкладках. Чужой публичный канал не помечаем: человек его
+        # только читает и не подписан.
+        if not (channel_id and not is_member):
+            mark_conversation_read(user, conversation_key)
 
     return JsonResponse({
         'html': html,

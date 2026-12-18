@@ -1,14 +1,50 @@
 from django.contrib.auth import get_user_model, logout
 from django.core.cache import cache
-from django.http import HttpResponseForbidden
+from django.http import HttpResponseForbidden, JsonResponse
 from django.conf import settings
 from django.shortcuts import render
+from django.utils.deprecation import MiddlewareMixin
 from django.utils.html import escape
 
+from users.api_keys import presented_api_key, user_for_api_key
 from users.models import BannedIP
 from users.utils import get_client_ip
 
 User = get_user_model()
+
+
+class ApiKeyMiddleware(MiddlewareMixin):
+    """Узнаёт пользователя по ключу и пускает его в те же страницы, что и сессия.
+
+    ``process_request`` стоит до проверки CSRF и снимает её только для
+    запроса с действительным ключом: у программы нет куки. Пользователя
+    подставляем в ``process_view``, уже после сессионной аутентификации,
+    поэтому ключ важнее случайной куки.
+    """
+
+    def process_request(self, request):
+        token = presented_api_key(request)
+        if token == '':
+            return None
+        user = None if token is None else user_for_api_key(token)
+        if user is None:
+            return JsonResponse(
+                {'status': 'error', 'message': 'Неверный ключ'}, status=401)
+        request.api_key_user = user
+        request._dont_enforce_csrf_checks = True
+        return None
+
+    def process_view(self, request, view_func, view_args, view_kwargs):
+        user = getattr(request, 'api_key_user', None)
+        if user is None:
+            return None
+        if not user.is_active or user.banned_at:
+            return JsonResponse(
+                {'status': 'error', 'message': 'Аккаунт заблокирован'},
+                status=403,
+            )
+        request.user = user
+        return None
 
 
 class BannedUserMiddleware:

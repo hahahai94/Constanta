@@ -3,9 +3,13 @@
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
+
+from chat.views.chat import build_chat_list
 
 from chat.models import Channel, ChannelMember, Group, GroupMember, Message
 from users.models import Notification
@@ -57,6 +61,19 @@ class PrivateChatListTests(TestCase):
         self.assertIn(f'data-chat-user="{self.older.id}"', data['html'])
         self.assertIn('active', data['html'])
         self.assertEqual(data['unread_total'], 4)
+
+    def test_preview_queries_do_not_grow_with_each_chat(self):
+        for index in range(6):
+            peer = User.objects.create_user(
+                username=f'list_extra_{index}', password='123')
+            Message.objects.create(
+                sender=peer, receiver=self.viewer, content=f'ещё {index}')
+
+        with CaptureQueriesContext(connection) as captured:
+            chats = build_chat_list(self.viewer)
+
+        self.assertEqual(len(chats), 8)
+        self.assertLessEqual(len(captured), 5)
 
     def test_group_messages_do_not_appear_in_private_list(self):
         group = Group.objects.create(name='Not Private', owner=self.viewer)

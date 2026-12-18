@@ -88,6 +88,53 @@ class LoginRateLimitTests(TestCase):
             cache.clear()
 
 
+class AdminLoginRateLimitTests(TestCase):
+    """Вход в админку раньше не считал первую ошибку и сбрасывал лимит адреса."""
+
+    def setUp(self):
+        cache.clear()
+        self.staff = User.objects.create_superuser(
+            username='staffer', password='correct123', email='staffer@example.com',
+        )
+
+    def _fail(self, username='staffer'):
+        return self.client.post('/admin/login/', {
+            'username': username,
+            'password': 'wrong',
+        })
+
+    def test_first_failure_is_counted(self):
+        response = self._fail()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(cache.get('ratelimit:login_user:staffer'), 1)
+        self.assertEqual(cache.get('ratelimit:login_ip:127.0.0.1'), 1)
+
+    def test_account_is_blocked_after_five_failures(self):
+        for _ in range(5):
+            self.assertEqual(self._fail().status_code, 200)
+        blocked = self._fail()
+        self.assertEqual(blocked.status_code, 429)
+        self.assertContains(blocked, 'много запросов', status_code=429)
+
+    def test_success_does_not_reset_the_ip_counter(self):
+        for index in range(19):
+            self.assertEqual(self._fail(f'guess{index}').status_code, 200)
+        response = self.client.post('/admin/login/', {
+            'username': 'staffer', 'password': 'correct123',
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(cache.get('ratelimit:login_ip:127.0.0.1'), 19)
+        self.assertIsNone(cache.get('ratelimit:login_user:staffer'))
+
+        self.assertEqual(self._fail('guess19').status_code, 200)
+        self.assertEqual(self._fail('guess20').status_code, 429)
+
+    def test_username_case_shares_one_counter(self):
+        for _ in range(5):
+            self.assertEqual(self._fail('Staffer').status_code, 200)
+        self.assertEqual(self._fail('STAFFER').status_code, 429)
+
+
 class HtmlFormRateLimitTests(TestCase):
     """П-6: лимитеры появились и на обычных формах, а не только в API."""
 

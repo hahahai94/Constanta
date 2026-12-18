@@ -58,6 +58,10 @@ class User(AbstractUser):
     avatar = models.ImageField(upload_to=user_avatar_upload_to, null=True, blank=True)
     bio = models.TextField(max_length=500, blank=True, default='')
     last_seen = models.DateTimeField(null=True, blank=True, db_index=True, verbose_name="Последний вход")
+    # Секрет ключа не хранится: только хеш. Префикс нужен, чтобы узнать свой ключ,
+    # не показывая его целиком.
+    api_key_hash = models.CharField(max_length=64, unique=True, null=True, blank=True)
+    api_key_prefix = models.CharField(max_length=16, blank=True, default='')
 
     @property
     def is_online(self):

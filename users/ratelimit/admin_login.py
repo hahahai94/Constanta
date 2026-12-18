@@ -1,42 +1,36 @@
-def admin_login_rate_limit(f):
-    """Лимит попыток входа в админку через IP и логин."""
+from functools import wraps
+
+
+def admin_login_rate_limit(view_func):
+    """Тот же предел, что у входа на сайт.
+
+    Считаются только неудачные POST. Успешный пароль снимает счётчик
+    логина и не трогает счётчик адреса, иначе один верный вход снова
+    открывает подбор.
+    """
+
+    @wraps(view_func)
     def wrapper(request, *args, **kwargs):
-        from django.contrib.auth import get_user_model
-        from django.core.cache import cache
-        from django.core.cache.backends.base import InvalidCacheBackendError
+        from users.ratelimit import clear, html_429
+        from users.views.auth import (
+            _login_limited,
+            _normalized_login_username,
+            _record_login_failure,
+        )
 
-        User = get_user_model()
-        ip = request.META.get('REMOTE_ADDR', 'unknown')
-        username = request.POST.get('username', 'anonymous')
+        if request.method != 'POST':
+            return view_func(request, *args, **kwargs)
 
-        try:
-            key = f'admin_login_ip:{ip}'
-            ip_attempts = cache.get(key, 0)
-            if ip_attempts >= 20:
-                return f'{{"detail": "Too many login attempts from this IP. Please try again later."}}', 429
+        username = request.POST.get('username', '')
+        if _login_limited(request, username):
+            return html_429(request)
 
-            login_key = f'admin_login_user:{username}'
-            user_attempts = cache.get(login_key, 0)
-            if user_attempts >= 5:
-                return f'{{"detail": "Too many login attempts for this user. Please try again later."}}', 429
-
-            response = f(request, *args, **kwargs)
-
-            if hasattr(response, 'status_code'):
-                # Если вход успешен, сбрасываем счётчики
-                if response.status_code == 302:
-                    cache.delete(key)
-                    cache.delete(login_key)
-                else:
-                    # Увеличиваем счётчики для неудачных попыток
-                    cache.incr(key)
-                    cache.incr(login_key)
-                    # Устанавливаем TTL 5 минут
-                    cache.expire(key, 300)
-                    cache.expire(login_key, 300)
-
+        response = view_func(request, *args, **kwargs)
+        if getattr(response, 'status_code', None) == 302:
+            clear(f'login_user:{_normalized_login_username(username)}')
             return response
-        except InvalidCacheBackendError:
-            # Fallback: без кэша пропускаем лимитирование
-            return f(request, *args, **kwargs)
+
+        _record_login_failure(request, username)
+        return response
+
     return wrapper

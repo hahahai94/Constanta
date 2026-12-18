@@ -8,6 +8,8 @@ def notifications(request):
         return {
             'unread_notifications_count': 0,
             'unread_messages_count': 0,
+            'unread_groups_count': 0,
+            'unread_channels_count': 0,
         }
 
     from chat.utils.notifications import unread_summary

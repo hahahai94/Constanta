@@ -54,6 +54,34 @@
 
                     <hr class="my-4">
 
+                    <h5 class="profile-actions-title"><i class="fa-solid fa-key me-2"></i>Ключ для программ</h5>
+                    <p class="text-muted">Программа входит этим ключом как вы и пишет в те же чаты. Заголовок: <code>Authorization: Bearer …</code>. Чтение — <code>GET /api/poll/</code>, отправка — <code>POST /api/send/</code>.</p>
+                    {% if fresh_api_key %}
+                    <label class="form-label" for="fresh-api-key">Новый ключ, скопируйте его сейчас</label>
+                    <input id="fresh-api-key" class="form-control-modern w-100 mb-3" readonly value="{{ fresh_api_key }}">
+                    {% elif user.api_key_prefix %}
+                    <p>Сейчас действует ключ <strong>{{ user.api_key_prefix }}…</strong></p>
+                    {% else %}
+                    <p>Ключа ещё нет.</p>
+                    {% endif %}
+                    <div class="d-flex flex-wrap gap-2 mb-2">
+                        <form method="post" action="{% url 'api_key' %}">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-outline-primary" name="action" value="create">
+                                {% if user.api_key_prefix %}Сменить ключ{% else %}Создать ключ{% endif %}
+                            </button>
+                        </form>
+                        {% if user.api_key_prefix %}
+                        <form method="post" action="{% url 'api_key' %}">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-outline-danger" name="action" value="revoke"
+                                    data-confirm="Отозвать ключ? Программы с ним больше не войдут.">Отозвать</button>
+                        </form>
+                        {% endif %}
+                    </div>
+
+                    <hr class="my-4">
+
                     <!-- Управление аккаунтом -->
                     <h5 class="profile-actions-title"><i class="fa-solid fa-gear me-2"></i>Управление аккаунтом</h5>
                     <div class="row g-3">

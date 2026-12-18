@@ -1,6 +1,11 @@
 import sys
 from pathlib import Path
+
+import pymysql
 from environs import Env
+
+# Django ищет MySQLdb. PyMySQL занимает его место, отдельный mysqlclient не нужен.
+pymysql.install_as_MySQLdb()
 
 env = Env()
 env.read_env()
@@ -46,6 +51,7 @@ MIDDLEWARE = [
     'Constanta.middleware.CSPMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
+    'users.middleware.ApiKeyMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
@@ -82,6 +88,9 @@ TEST_RUNNER = 'Constanta.test_runner.IsolatedMediaRunner'
 DATABASES = {
     'default': env.dj_db_url('DATABASE_URL', default='sqlite:///db.sqlite3')
 }
+if 'mysql' in DATABASES['default'].get('ENGINE', ''):
+    DATABASES['default'].setdefault('OPTIONS', {})
+    DATABASES['default']['OPTIONS'].setdefault('charset', 'utf8mb4')
 
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
@@ -185,6 +194,23 @@ if REDIS_URL:
         },
     }
 else:
+    CHANNEL_LAYERS = {
+        'default': {
+            'BACKEND': 'channels.layers.InMemoryChannelLayer',
+        },
+    }
+
+# Тесты не должны создавать и сносить базу приложения. При DATABASE_URL на MySQL
+# прогон шёл бы в test_constanta и требовал право CREATE у прикладного пользователя.
+if TESTING:
+    DATABASES['default'] = {
+        'ENGINE': 'django.db.backends.sqlite3',
+        'NAME': ':memory:',
+    }
+    CACHES['default'] = {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'LOCATION': 'constanta-tests',
+    }
     CHANNEL_LAYERS = {
         'default': {
             'BACKEND': 'channels.layers.InMemoryChannelLayer',

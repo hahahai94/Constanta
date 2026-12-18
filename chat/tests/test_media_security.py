@@ -56,6 +56,35 @@ class MediaAccessTests(TestCase):
         self.assertIn('attachment;', response['Content-Disposition'])
         self.assertEqual(response['X-Content-Type-Options'], 'nosniff')
 
+    def test_feed_uses_a_small_preview_and_hides_it_from_media(self):
+        from chat.tests.factories import make_png
+        message = Message.objects.create(
+            sender=self.user, receiver=self.other, content='',
+            attachment=image_upload('wide.png', size=(900, 600)),
+            attachment_type='image')
+        original_size = len(make_png((900, 600)))
+
+        response = self.client.get(
+            reverse('download_attachment', args=[message.id]),
+            {'inline': '1', 'thumb': '1'})
+        body = b''.join(response.streaming_content)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Content-Type'], 'image/jpeg')
+        self.assertTrue(body.startswith(b'\xff\xd8'))
+        self.assertLess(len(body), original_size)
+        self.assertEqual(response['X-Content-Type-Options'], 'nosniff')
+
+        hidden = self.client.get(f'/media/previews/{message.attachment_hash}.jpg')
+        self.assertEqual(hidden.status_code, 404)
+
+        stranger = User.objects.create_user(username='media_stranger', password='789')
+        self.client.logout()
+        self.client.login(username='media_stranger', password='789')
+        denied = self.client.get(
+            reverse('download_attachment', args=[message.id]),
+            {'inline': '1', 'thumb': '1'})
+        self.assertEqual(denied.status_code, 302)
+
     def test_inline_does_not_apply_to_documents(self):
         message = Message.objects.create(
             sender=self.user, receiver=self.other, content='',

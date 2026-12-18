@@ -55,8 +55,20 @@ class ChannelViewTests(TestCase):
     def test_channel_view_not_subscribed(self):
         self.client.logout()
         self.client.login(username='ch_user', password='123')
+        Message.objects.create(sender=self.owner, channel=self.channel, content='открытый пост')
         response = self.client.get(reverse('channel_view', args=[self.channel.id]))
-        self.assertRedirects(response, reverse('channel_list'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'открытый пост')
+        self.assertContains(response, 'Подписаться')
+        self.assertNotContains(response, 'Отписаться')
+        self.assertFalse(
+            ChannelMember.objects.filter(channel=self.channel, user=self.user).exists())
+
+    def test_discover_list_links_to_public_channel(self):
+        self.client.login(username='ch_user', password='123')
+        response = self.client.get(reverse('channel_list'))
+        self.assertContains(response, reverse('channel_view', args=[self.channel.id]))
+        self.assertContains(response, 'Читать')
 
     def test_channel_view_subscribed(self):
         response = self.client.get(reverse('channel_view', args=[self.channel.id]))
@@ -327,6 +339,11 @@ class ChannelInviteTests(TestCase):
         })
         self.channel.refresh_from_db()
         self.assertFalse(self.channel.is_private)
+
+    def test_private_channel_stays_closed(self):
+        self.client.login(username='inv_user', password='123')
+        response = self.client.get(reverse('channel_view', args=[self.channel.id]))
+        self.assertRedirects(response, reverse('channel_list'))
 
     def test_invite_link_shown_to_owner(self):
         self.client.login(username='inv_owner', password='123')

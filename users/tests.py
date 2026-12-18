@@ -553,6 +553,12 @@ class ProfileViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'zzz_findme')
 
+    def test_users_catalog_search_treats_sql_as_text(self):
+        User.objects.create_user(username='catalog_visible', password='pass456')
+        response = self.client.get('/users/', {'q': "' OR 1=1 --"})
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'catalog_visible')
+
     def test_users_catalog_formats_last_seen(self):
         other = User.objects.create_user(username='catalog_last_seen', password='pass456')
         other.last_seen = timezone.now() - timedelta(days=2)
