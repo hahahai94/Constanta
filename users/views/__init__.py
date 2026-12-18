@@ -1,4 +1,4 @@
-from .auth import auth_view, logout_view
+from .auth import auth_view, banned_page, logout_view
 from .notifications import (
     notification_list, mark_all_read, notification_poll, open_notification,
 )

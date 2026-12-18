@@ -53,6 +53,14 @@
             <!-- Сообщения об ошибках / успехе -->
             {% include 'parts/messages.html' %}
 
+            {% if banned_user %}
+            <div class="d-grid mb-4">
+                <a href="{% url 'banned' %}" class="btn btn-outline-danger btn-lg auth-submit">
+                    <i class="fa-solid fa-circle-question me-2"></i>Помощь
+                </a>
+            </div>
+            {% endif %}
+
             <!-- Форма -->
             <form method="post" novalidate>
                 {% csrf_token %}

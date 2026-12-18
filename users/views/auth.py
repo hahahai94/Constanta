@@ -23,6 +23,11 @@ REGISTER_IP_LIMIT = 5
 REGISTER_IP_PERIOD = 3600    # 5 регистраций с одного адреса за час
 MAX_LOGIN_KEY_USERNAME = 150
 
+# Ключ сессии, по которому страница помощи понимает, что пароль только что
+# был доказан при попытке входа. Хранить в ссылке идентификатор пользователя
+# нельзя: тогда причину бана можно было бы подсмотреть, перебирая номера.
+BANNED_LOGIN_SESSION_KEY = 'banned_login_user_id'
+
 
 def _normalized_login_username(username):
     """Ограничивает длину имени пользователя для ключа кеша."""
@@ -95,6 +100,9 @@ def auth_view(request):
             mode = 'reg'
         else:
             username = request.POST.get('username', '')
+            # Метка предыдущей попытки не должна пережить новую: иначе
+            # страница помощи могла бы открыться уже после смены аккаунта.
+            request.session.pop(BANNED_LOGIN_SESSION_KEY, None)
             if _login_limited(request, username):
                 messages.error(
                     request,
@@ -114,6 +122,7 @@ def auth_view(request):
                     # Сбрасываем только счётчик этого аккаунта: пароль доказан,
                     # подобрать его это не помогает. Лимит по IP не трогаем.
                     clear(f'login_user:{_normalized_login_username(username)}')
+                    request.session.pop(BANNED_LOGIN_SESSION_KEY, None)
                     login(request, user)
                     return redirect('main')
 
@@ -123,13 +132,21 @@ def auth_view(request):
                 _record_login_failure(request, username)
                 banned = _banned_user_with_valid_password(request)
                 if banned is not None:
+                    # Пароль доказан, поэтому можем показать причину и открыть
+                    # страницу помощи. Идентификатор живёт в сессии, а не в
+                    # ссылке, чтобы его нельзя было перебрать.
+                    request.session[BANNED_LOGIN_SESSION_KEY] = banned.pk
                     messages.error(
                         request,
                         f'Аккаунт заблокирован: {banned.ban_reason or "без указания причины"}',
                     )
-                else:
-                    for error in form_error_messages(form):
-                        messages.error(request, error)
+                    return render(request, 'auth.html', {
+                        'form': form,
+                        'type': mode,
+                        'banned_user': banned,
+                    })
+                for error in form_error_messages(form):
+                    messages.error(request, error)
 
     if mode == 'reg':
         form = RegistrationForm()
@@ -140,6 +157,25 @@ def auth_view(request):
         'form': form,
         'type': mode
     })
+
+
+def banned_page(request):
+    """Отдельная страница бана для кнопки «Помощь» на форме входа.
+
+    Причина показывается только тому, кто уже доказал пароль: идентификатор
+    пользователя кладётся в сессию при неудачном входе. Без этой метки
+    страница просто возвращает на форму, поэтому перебором ссылок причину
+    чужого бана не узнать.
+    """
+    user_id = request.session.get(BANNED_LOGIN_SESSION_KEY)
+    banned = None
+    if user_id is not None:
+        banned = User.objects.filter(
+            pk=user_id, banned_at__isnull=False,
+        ).first()
+    if banned is None:
+        return redirect('auth')
+    return render(request, 'banned.html', {'banned_user': banned})
 
 
 @login_required

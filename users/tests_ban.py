@@ -72,6 +72,64 @@ class BanEnforcementTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, 'заблокирован')
 
+    def test_banned_login_shows_help_link_to_ban_page(self):
+        """После верного пароля к сообщению о бане добавляется «Помощь»."""
+        self._ban(reason='спам')
+        response = self.client.post(
+            '/auth/', {'username': 'banned_guy', 'password': 'secret123'},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Аккаунт заблокирован: спам')
+        self.assertContains(response, 'Помощь')
+        self.assertContains(response, reverse('banned'))
+
+    def test_ban_help_page_shows_reason_after_banned_login(self):
+        """Кнопка «Помощь» открывает страницу бана с причиной и логином."""
+        self._ban(reason='грубость')
+        self.client.post(
+            '/auth/', {'username': 'banned_guy', 'password': 'secret123'},
+        )
+        response = self.client.get(reverse('banned'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'грубость')
+        self.assertContains(response, 'banned_guy')
+        self.assertContains(response, 'заблокирован')
+
+    def test_wrong_password_does_not_show_help_link(self):
+        """Без верного пароля страница бана не раскрывается и по ссылке."""
+        self._ban()
+        response = self.client.post(
+            '/auth/', {'username': 'banned_guy', 'password': 'WRONG'},
+        )
+        self.assertNotContains(response, 'Помощь')
+        self.assertNotContains(response, reverse('banned'))
+        self.assertRedirects(
+            self.client.get(reverse('banned')), reverse('auth'),
+        )
+
+    def test_ban_help_requires_prior_banned_login(self):
+        self.assertRedirects(
+            self.client.get(reverse('banned')), reverse('auth'),
+        )
+
+    def test_ban_help_closes_after_unban(self):
+        self._ban()
+        self.client.post(
+            '/auth/', {'username': 'banned_guy', 'password': 'secret123'},
+        )
+        self.user.banned_at = None
+        self.user.save(update_fields=['banned_at'])
+        self.assertRedirects(
+            self.client.get(reverse('banned')), reverse('auth'),
+        )
+
+    def test_banned_login_without_reason_uses_fallback(self):
+        self._ban(reason='')
+        response = self.client.post(
+            '/auth/', {'username': 'banned_guy', 'password': 'secret123'},
+        )
+        self.assertContains(response, 'Аккаунт заблокирован: без указания причины')
+
     def test_open_session_is_terminated_after_ban(self):
         """Бан обрывает уже открытую сессию, а не только следующий вход."""
         self.client.login(username='banned_guy', password='secret123')

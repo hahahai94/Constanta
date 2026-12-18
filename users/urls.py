@@ -3,6 +3,7 @@ from users import views
 
 urlpatterns = [
     path('auth/', views.auth_view, name='auth'),
+    path('banned/', views.banned_page, name='banned'),
     path('logout/', views.logout_view, name='logout'),
     path('profile/', views.profile_view, name='profile'),
     path('profile/api-key/', views.api_key_view, name='api_key'),
