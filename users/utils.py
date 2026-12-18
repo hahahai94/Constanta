@@ -91,3 +91,27 @@ def get_client_ip(request):
         return remote_addr
 
     return _client_ip_from_forwarded(forwarded, trusted) or remote_addr
+
+
+def scope_client_ip(scope):
+    """IP клиента WebSocket теми же правилами, что ``get_client_ip`` для HTTP.
+
+    ``X-Forwarded-For`` учитывается только от ``TRUSTED_PROXIES``.
+    """
+    client = scope.get('client') or ('', None)
+    remote = client[0] if isinstance(client, (list, tuple)) and client else ''
+    if isinstance(remote, bytes):
+        remote = remote.decode('ascii', 'replace')
+    forwarded = ''
+    for name, value in scope.get('headers') or []:
+        if name.lower() == b'x-forwarded-for':
+            forwarded = value.decode('iso-8859-1')
+            break
+
+    class _ScopeRequest:
+        META = {
+            'REMOTE_ADDR': remote or '',
+            'HTTP_X_FORWARDED_FOR': forwarded,
+        }
+
+    return get_client_ip(_ScopeRequest())

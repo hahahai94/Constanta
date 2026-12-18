@@ -330,6 +330,61 @@ class GroupPermissionApiTests(TestCase):
             reverse('api_delete_message', args=[member_msg2.id]), {}, 'api_admin')
         self.assertEqual(response.status_code, 403)
 
+    def test_manage_roles_cannot_unmute_by_changing_role(self):
+        self.member_gm.role = 'muted'
+        self.member_gm.permissions = []
+        self.member_gm.save(update_fields=['role', 'permissions'])
+        self.admin_gm.permissions = ['manage_roles']
+        self.admin_gm.save(update_fields=['permissions'])
+
+        response = self._post(
+            '/api/set-role/',
+            {
+                'group_id': str(self.group.id),
+                'user_id': self.member.id,
+                'role': 'admin',
+                'permissions': ['manage_roles'],
+            },
+            'api_admin',
+        )
+        self.assertEqual(response.status_code, 403)
+        self.member_gm.refresh_from_db()
+        self.assertEqual(self.member_gm.role, 'muted')
+        self.assertEqual(self.member_gm.permissions, [])
+
+        self.admin_gm.permissions = ['manage_roles', 'mute_members']
+        self.admin_gm.save(update_fields=['permissions'])
+        response = self._post(
+            '/api/set-role/',
+            {
+                'group_id': str(self.group.id),
+                'user_id': self.member.id,
+                'role': 'admin',
+                'permissions': ['manage_roles'],
+            },
+            'api_admin',
+        )
+        self.assertEqual(response.status_code, 200)
+        self.member_gm.refresh_from_db()
+        self.assertEqual(self.member_gm.role, 'admin')
+        self.assertEqual(self.member_gm.permissions, ['manage_roles'])
+
+        self.member_gm.role = 'muted'
+        self.member_gm.permissions = []
+        self.member_gm.save(update_fields=['role', 'permissions'])
+        response = self._post(
+            '/api/set-role/',
+            {
+                'group_id': str(self.group.id),
+                'user_id': self.member.id,
+                'role': 'admin',
+            },
+            'api_owner',
+        )
+        self.assertEqual(response.status_code, 200)
+        self.member_gm.refresh_from_db()
+        self.assertEqual(self.member_gm.role, 'admin')
+
     def test_mute_and_unmute_member(self):
         self.admin_gm.permissions = ['mute_members']
         self.admin_gm.save(update_fields=['permissions'])

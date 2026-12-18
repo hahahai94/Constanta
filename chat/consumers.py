@@ -1,9 +1,12 @@
 import logging
 import time
+from importlib import import_module
 
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
-from django.contrib.auth import get_user_model
+from django.conf import settings
+from django.contrib.auth import HASH_SESSION_KEY, SESSION_KEY, get_user_model
+from django.utils.crypto import constant_time_compare
 
 from chat.models import ChannelMember, GroupMember, Message
 from chat.realtime import (
@@ -14,6 +17,9 @@ from chat.realtime import (
     message_belongs_to_user,
 )
 from chat.utils.notifications import mark_conversation_read
+from chat.utils.peers import visible_direct_peer
+from users.middleware import IPBanMiddleware
+from users.utils import scope_client_ip
 
 User = get_user_model()
 logger = logging.getLogger(__name__)
@@ -28,6 +34,24 @@ def _user_is_allowed(user):
     )
 
 
+def _session_matches_user(session_key, user):
+    """Сессия ещё в хранилище и метка пароля совпадает с текущим пользователем.
+
+    Выход удаляет сессию, смена пароля на другом устройстве меняет метку.
+    Объект в ``scope`` при подключении этого не видит.
+    """
+    if not session_key or user is None:
+        return False
+    store = import_module(settings.SESSION_ENGINE).SessionStore(session_key)
+    data = store.load()
+    if str(data.get(SESSION_KEY) or '') != str(user.pk):
+        return False
+    session_hash = data.get(HASH_SESSION_KEY) or ''
+    if not session_hash:
+        return False
+    return constant_time_compare(str(session_hash), user.get_session_auth_hash())
+
+
 class ChatConsumer(AsyncJsonWebsocketConsumer):
     """Общая логика WebSocket-чата для личных, групповых сообщений и каналов."""
 
@@ -38,11 +62,10 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
     last_typing_at = 0.0
 
     async def connect(self):
-        user = self.scope.get('user')
-        if not _user_is_allowed(user):
-            await self.close(code=4401)
+        if await self._drop_if_revoked():
             return
 
+        user = self.scope.get('user')
         if not await database_sync_to_async(self.has_access)(user):
             await self.close(code=4403)
             return
@@ -71,6 +94,8 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             self.group_name = None
 
     async def receive_json(self, content, **kwargs):
+        if await self._drop_if_revoked():
+            return
         if not isinstance(content, dict):
             return
         if content.get('type') == 'ping':
@@ -78,6 +103,34 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             return
         if content.get('type') == 'typing':
             await self._handle_typing(content)
+
+    def _connection_revoked(self):
+        """Бан IP, бан аккаунта, выход, смена пароля или деактивация."""
+        if IPBanMiddleware.is_ip_blocked(scope_client_ip(self.scope)):
+            return True
+        scope_user = self.scope.get('user')
+        if not getattr(scope_user, 'is_authenticated', False):
+            return True
+        fresh = User.objects.filter(pk=scope_user.pk).first()
+        if not _user_is_allowed(fresh):
+            return True
+        session = self.scope.get('session')
+        session_key = getattr(session, 'session_key', None)
+        return not _session_matches_user(session_key, fresh)
+
+    async def _drop_if_revoked(self):
+        """Закрывает сокет кодом 4401 и не даёт отправить текст события."""
+        if getattr(self, '_kicked', False):
+            return True
+        if not await database_sync_to_async(self._connection_revoked)():
+            return False
+        self._kicked = True
+        await self.close(code=4401)
+        return True
+
+    def allows_typing(self, user):
+        """Можно ли с этого кадра разослать «печатает». Канал индикатор не шлёт."""
+        return self.has_access(user)
 
     async def _handle_typing(self, content):
         # В каналах «печатает» не имеет смысла: там много подписчиков и
@@ -99,9 +152,9 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         if active:
             self.last_typing_at = now
 
-        # Если пользователя успели исключить из группы, его «печатает»
-        # больше не должно расходиться по чату.
-        if not await database_sync_to_async(self.has_access)(user):
+        # На каждом кадре: членство актуально, а в группе роль не «заблокирован».
+        # Чтение входящих от этого не зависит.
+        if not await database_sync_to_async(self.allows_typing)(user):
             return
 
         await self.channel_layer.group_send(self.group_name, {
@@ -113,6 +166,8 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         })
 
     async def chat_typing(self, event):
+        if await self._drop_if_revoked():
+            return
         if event.get('sender_channel') == self.channel_name:
             return
         user = self.scope.get('user')
@@ -170,6 +225,8 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             )
 
     async def chat_message(self, event):
+        if await self._drop_if_revoked():
+            return
         message = await self._load_message(event.get('message_id'))
         if message is None:
             return
@@ -180,6 +237,8 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         await self.send_json(payload)
 
     async def chat_message_deleted(self, event):
+        if await self._drop_if_revoked():
+            return
         message = await self._load_message(
             event.get('message_id'), include_deleted=True,
         )
@@ -197,7 +256,7 @@ class DirectChatConsumer(ChatConsumer):
 
     def has_access(self, user):
         peer_id = self.scope['url_route']['kwargs']['user_id']
-        return User.objects.filter(id=peer_id).exists()
+        return visible_direct_peer(user, peer_id) is not None
 
     def get_group_name(self, user):
         peer_id = self.scope['url_route']['kwargs']['user_id']
@@ -213,6 +272,13 @@ class GroupChatConsumer(ChatConsumer):
         return GroupMember.objects.filter(
             group_id=group_id, user_id=user.id,
         ).exists()
+
+    def allows_typing(self, user):
+        group_id = self.scope['url_route']['kwargs']['group_id']
+        role = GroupMember.objects.filter(
+            group_id=group_id, user_id=user.id,
+        ).values_list('role', flat=True).first()
+        return role is not None and role != 'muted'
 
     def get_group_name(self, user):
         group_id = self.scope['url_route']['kwargs']['group_id']

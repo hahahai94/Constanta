@@ -112,13 +112,19 @@ class IPBanMiddleware:
             cache.set(cls.CACHE_KEY, ips, cls.CACHE_TTL)
         return ips
 
+    # В отладке эти адреса не баним: иначе локальный прогон не открывает сайт.
+    LOCAL_DEV_IPS = frozenset({'127.0.0.1', '::1', '0.0.0.0'})
+
+    @classmethod
+    def is_ip_blocked(cls, ip):
+        """Та же проверка, что у HTTP: список банов, кроме локальных при DEBUG."""
+        if settings.DEBUG and ip in cls.LOCAL_DEV_IPS:
+            return False
+        return bool(ip) and ip in cls.banned_ips()
+
     def __call__(self, request):
         ip = get_client_ip(request)
-
-        if settings.DEBUG and ip in ['127.0.0.1', '::1', '0.0.0.0']:
-            return self.get_response(request)
-
-        if ip and ip in self.banned_ips():
+        if self.is_ip_blocked(ip):
             return HttpResponseForbidden(
                 "<h1>Доступ запрещён</h1>"
                 "<p>Ваш IP-адрес заблокирован администрацией Constanta.</p>"

@@ -6,6 +6,7 @@ from django.conf import settings
 from chat.models import Message, Group, GroupMember, Channel, ChannelMember
 from chat.views.api import _detect_attachment_type, _content_disposition_header
 from chat.tests.factories import image_upload, make_png
+from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from unittest import mock
 import json, io, os
@@ -682,3 +683,46 @@ class AttachmentAccessTests(TestCase):
         self.client.login(username='att_out', password='123')
         response = self.client.get(reverse('download_attachment', args=[msg.id]))
         self.assertEqual(response.status_code, 302)
+
+
+class HiddenDirectPeerTests(TestCase):
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.user = User.objects.create_user(username='peer_viewer', password='123')
+        self.hidden = User.objects.create_user(
+            username='peer_hidden', password='123', is_active=False,
+        )
+        self.client.login(username='peer_viewer', password='123')
+
+    def test_hidden_user_without_history_is_not_found(self):
+        url_id = self.hidden.id
+        self.assertEqual(self.client.get(f'/?user_id={url_id}').status_code, 404)
+        response = self.client.post('/api/send/', {
+            'user_id': url_id, 'content': 'не должно сохраниться',
+        })
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(Message.objects.filter(content='не должно сохраниться').exists())
+        self.assertEqual(
+            self.client.get(f'/api/poll/?user_id={url_id}').status_code, 404,
+        )
+
+        self.hidden.is_active = True
+        self.hidden.banned_at = timezone.now()
+        self.hidden.save(update_fields=['is_active', 'banned_at'])
+        self.assertEqual(self.client.get(f'/?user_id={url_id}').status_code, 404)
+
+    def test_hidden_user_with_history_stays_available(self):
+        self.hidden.is_active = True
+        self.hidden.save(update_fields=['is_active'])
+        Message.objects.create(
+            sender=self.user, receiver=self.hidden, content='старая переписка',
+        )
+        self.hidden.is_active = False
+        self.hidden.save(update_fields=['is_active'])
+
+        response = self.client.get(f'/?user_id={self.hidden.id}')
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'старая переписка')
+        response = self.client.get(f'/api/poll/?user_id={self.hidden.id}')
+        self.assertEqual(response.status_code, 200)

@@ -27,6 +27,9 @@ class UltimateUserAdmin(BaseUserAdmin):
     # админки, и подсистема бана оставалась нерабочей.
     readonly_fields = ('date_joined', 'last_login', 'last_seen', 'password', 'api_key_prefix')
 
+    # Поля, которых нет у сотрудника: хеш пароля и выдача персонала.
+    STAFF_HIDDEN_FIELDS = frozenset({'is_staff', 'password'})
+
     fieldsets = (
         (None, {'fields': ('username', 'password')}),
         ('Профиль', {'fields': ('nick', 'avatar', 'bio', 'api_key_prefix')}),
@@ -36,20 +39,37 @@ class UltimateUserAdmin(BaseUserAdmin):
         ('Активность', {'fields': ('last_login', 'last_seen', 'date_joined')}),
     )
 
+    @admin.display(description='Пароль')
+    def password_status(self, obj):
+        """Короткая пометка вместо алгоритма, соли и хеша."""
+        if obj is not None and obj.password:
+            return 'Пароль задан'
+        return 'Пароль не задан'
+
+    def get_readonly_fields(self, request, obj=None):
+        fields = list(super().get_readonly_fields(request, obj))
+        if not request.user.is_superuser and 'password_status' not in fields:
+            fields.append('password_status')
+        return fields
+
     def get_form(self, request, obj=None, **kwargs):
         """Отключает привилегированные поля для не-суперпользователей.
 
         Без этого любой сотрудник с правом change_user мог бы выставить себе
         is_superuser через POST. Отключённые поля игнорируются при сохранении.
+        ``is_staff`` и хеш пароля убираются с формы целиком, на любой записи.
         """
         form = super().get_form(request, obj, **kwargs)
         if request.user.is_superuser:
             return form
 
+        for name in self.STAFF_HIDDEN_FIELDS:
+            form.base_fields.pop(name, None)
+
         disabled = set(self.PRIVILEGED_FIELDS)
         if obj is not None and obj == request.user:
             # себе нельзя менять и собственный статус
-            disabled |= {'is_active', 'is_staff', 'username'}
+            disabled |= {'is_active', 'username'}
 
         for name in disabled:
             if name in form.base_fields:
@@ -62,13 +82,20 @@ class UltimateUserAdmin(BaseUserAdmin):
         if request.user.is_superuser:
             return fieldsets
 
+        hidden = set(self.PRIVILEGED_FIELDS) | set(self.STAFF_HIDDEN_FIELDS)
         cleaned = []
         for name, options in fieldsets:
             options = dict(options)
-            fields = [f for f in options.get('fields', ())
-                      if f not in self.PRIVILEGED_FIELDS]
+            fields = []
+            for field in options.get('fields', ()):
+                if field == 'password':
+                    fields.append('password_status')
+                    continue
+                if field in hidden:
+                    continue
+                fields.append(field)
             if fields:
-                options['fields'] = fields
+                options['fields'] = tuple(fields)
                 cleaned.append((name, options))
         return cleaned
 

@@ -41,6 +41,7 @@ from chat.utils.uploads import (
     normalize_avatar,
     normalize_upload,
 )
+from chat.utils.peers import visible_direct_peer
 from chat.utils.group_permissions import (
     group_permissions_for_user,
     normalize_permissions,
@@ -171,7 +172,9 @@ def send_message(request):
     receiver = None
     try:
         if user_id:
-            receiver = get_object_or_404(User, id=user_id)
+            receiver = visible_direct_peer(request.user, user_id)
+            if receiver is None:
+                raise Http404
             msg = Message.objects.create(
                 sender=request.user, receiver=receiver, group=None,
                 content=content, attachment=attachment,
@@ -436,10 +439,20 @@ def api_set_role(request):
                         {'status': 'error', 'message': 'Нельзя выдать права, которых нет у вас'},
                         status=403,
                     )
+            # Любой уход с роли «заблокирован», не только обратно в участники.
+            # Иначе смена роли на администратора снимала блокировку без права
+            # mute_members и заодно копировала права.
+            if (
+                membership.role == 'muted'
+                and new_role != 'muted'
+                and 'mute_members' not in actor_perms
+            ):
+                return JsonResponse(
+                    {'status': 'error', 'message': 'Нет прав разблокировать участников'},
+                    status=403,
+                )
             if new_role == 'muted' and 'mute_members' not in actor_perms:
                 return JsonResponse({'status': 'error', 'message': 'Нет прав блокировать участников'}, status=403)
-            if membership.role == 'muted' and new_role == 'member' and 'mute_members' not in actor_perms:
-                return JsonResponse({'status': 'error', 'message': 'Нет прав разблокировать участников'}, status=403)
 
         if new_role == 'admin':
             if requested_perms is None:
@@ -773,7 +786,9 @@ def api_poll(request):
             user_id = int(user_id)
         except (ValueError, TypeError):
             return JsonResponse({'status': 'error', 'message': 'Неверный user_id'}, status=400)
-        peer = get_object_or_404(User, id=user_id)
+        peer = visible_direct_peer(user, user_id)
+        if peer is None:
+            raise Http404
         messages = load_direct_after(
             user, peer, after_dt, after_id, POLL_MAX_MESSAGES)
         template_name = 'parts/message_list.html'

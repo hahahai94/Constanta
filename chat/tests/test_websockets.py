@@ -15,13 +15,14 @@ from channels.testing import WebsocketCommunicator
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.test import Client, SimpleTestCase, TestCase, TransactionTestCase
+from django.test import Client, SimpleTestCase, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from chat.models import Channel, ChannelMember, Group, GroupMember, Message
 from Constanta.asgi import application
-from users.models import Notification
+from users.middleware import IPBanMiddleware
+from users.models import BannedIP, Notification
 
 User = get_user_model()
 
@@ -45,9 +46,16 @@ class WebSocketTestMixin:
             headers.append((b'origin', origin))
         return headers
 
-    async def connect_ws(self, path, client=None, origin=ORIGIN):
+    async def connect_ws(self, path, client=None, origin=ORIGIN, client_ip=None):
+        app = application
+        if client_ip is not None:
+            async def app(scope, receive, send):
+                scope = dict(scope)
+                scope['client'] = [client_ip, 1234]
+                await application(scope, receive, send)
+
         communicator = WebsocketCommunicator(
-            application, path, headers=self.ws_headers(client, origin),
+            app, path, headers=self.ws_headers(client, origin),
         )
         connected, detail = await communicator.connect()
         return communicator, connected, detail
@@ -81,6 +89,37 @@ class WebSocketAccessTests(WebSocketTestMixin, TransactionTestCase):
                     communicator, connected, code = await self.connect_ws(path)
                     self.assertFalse(connected)
                     self.assertEqual(code, 4401)
+
+        async_to_sync(scenario)()
+
+    def test_hidden_peer_without_history_is_rejected(self):
+        hidden = User.objects.create_user(
+            username='ws_hidden_peer', password='pass12345', is_active=False,
+        )
+
+        async def scenario():
+            communicator, connected, code = await self.connect_ws(
+                f'/ws/chat/direct/{hidden.id}/', self.client,
+            )
+            self.assertFalse(connected)
+            self.assertEqual(code, 4403)
+
+        async_to_sync(scenario)()
+
+    def test_hidden_peer_with_history_can_connect(self):
+        hidden = User.objects.create_user(
+            username='ws_hidden_known', password='pass12345',
+        )
+        Message.objects.create(sender=self.user, receiver=hidden, content='было')
+        hidden.is_active = False
+        hidden.save(update_fields=['is_active'])
+
+        async def scenario():
+            communicator, connected, code = await self.connect_ws(
+                f'/ws/chat/direct/{hidden.id}/', self.client,
+            )
+            self.assertTrue(connected)
+            await self.disconnect_ws(communicator)
 
         async_to_sync(scenario)()
 
@@ -145,6 +184,50 @@ class WebSocketAccessTests(WebSocketTestMixin, TransactionTestCase):
                 f'/ws/chat/group/{uuid.uuid4()}/', self.client,
             )
             self.assertFalse(connected)
+
+        async_to_sync(scenario)()
+
+    @override_settings(DEBUG=False)
+    def test_banned_ip_closes_socket_without_events(self):
+        async def scenario():
+            communicator, connected, _ = await self.connect_ws(
+                f'/ws/chat/direct/{self.user.id}/', self.client,
+                client_ip='203.0.113.10',
+            )
+            self.assertTrue(connected)
+            try:
+                await database_sync_to_async(BannedIP.objects.create)(
+                    ip_address='203.0.113.10', reason='тест',
+                )
+                cache.delete(IPBanMiddleware.CACHE_KEY)
+                await communicator.send_json_to({'type': 'ping'})
+                event = await communicator.receive_output(timeout=2)
+                self.assertEqual(event['type'], 'websocket.close')
+                self.assertEqual(event['code'], 4401)
+            finally:
+                await self.disconnect_ws(communicator)
+
+            communicator, connected, code = await self.connect_ws(
+                f'/ws/chat/direct/{self.user.id}/', self.client,
+                client_ip='203.0.113.10',
+            )
+            self.assertFalse(connected)
+            self.assertEqual(code, 4401)
+
+        async_to_sync(scenario)()
+
+    @override_settings(DEBUG=True)
+    def test_debug_localhost_is_not_blocked_by_ip_ban(self):
+        BannedIP.objects.create(ip_address='127.0.0.1', reason='локальный')
+        cache.delete(IPBanMiddleware.CACHE_KEY)
+
+        async def scenario():
+            communicator, connected, code = await self.connect_ws(
+                f'/ws/chat/direct/{self.user.id}/', self.client,
+                client_ip='127.0.0.1',
+            )
+            self.assertTrue(connected, code)
+            await self.disconnect_ws(communicator)
 
         async_to_sync(scenario)()
 
@@ -321,6 +404,63 @@ class DirectChatWebSocketTests(WebSocketTestMixin, TransactionTestCase):
         message.refresh_from_db()
         self.assertTrue(message.is_deleted)
 
+    def _expect_socket_closed_without_text(self, revoke):
+        phrase = 'секретная фраза'
+
+        async def scenario():
+            receiver_ws, connected, _ = await self.connect_ws(
+                f'/ws/chat/direct/{self.sender.id}/', self.receiver_client,
+            )
+            self.assertTrue(connected)
+            try:
+                # Переписка уже есть: после бана или деактивации её можно
+                # продолжить, но открытый сокет новое сообщение не получает.
+                seed = await database_sync_to_async(self.sender_client.post)(
+                    reverse('api_send'),
+                    {'user_id': str(self.receiver.id), 'content': 'до'},
+                )
+                self.assertEqual(seed.status_code, 200)
+                await receiver_ws.receive_json_from(timeout=2)
+                await database_sync_to_async(revoke)()
+                response = await database_sync_to_async(self.sender_client.post)(
+                    reverse('api_send'),
+                    {'user_id': str(self.receiver.id), 'content': phrase},
+                )
+                self.assertEqual(response.status_code, 200)
+                event = await receiver_ws.receive_output(timeout=2)
+                self.assertEqual(event['type'], 'websocket.close')
+                self.assertEqual(event['code'], 4401)
+                self.assertNotIn(phrase, str(event))
+                self.assertTrue(await receiver_ws.receive_nothing(timeout=0.2))
+            finally:
+                await self.disconnect_ws(receiver_ws)
+
+        async_to_sync(scenario)()
+
+    def test_logout_closes_open_socket_without_message_text(self):
+        self._expect_socket_closed_without_text(self.receiver_client.logout)
+
+    def test_ban_closes_open_socket_without_message_text(self):
+        def revoke():
+            self.receiver.banned_at = timezone.now()
+            self.receiver.save(update_fields=['banned_at'])
+
+        self._expect_socket_closed_without_text(revoke)
+
+    def test_deactivation_closes_open_socket_without_message_text(self):
+        def revoke():
+            self.receiver.is_active = False
+            self.receiver.save(update_fields=['is_active'])
+
+        self._expect_socket_closed_without_text(revoke)
+
+    def test_password_change_closes_other_session_socket(self):
+        def revoke():
+            self.receiver.set_password('another-password-123')
+            self.receiver.save(update_fields=['password'])
+
+        self._expect_socket_closed_without_text(revoke)
+
 
 class GroupChatWebSocketTests(WebSocketTestMixin, TransactionTestCase):
     def setUp(self):
@@ -429,6 +569,34 @@ class GroupChatWebSocketTests(WebSocketTestMixin, TransactionTestCase):
                 self.assertTrue(await removed_ws.receive_nothing(timeout=0.2))
             finally:
                 await self.disconnect_ws(owner_ws, member_ws, removed_ws)
+
+        async_to_sync(scenario)()
+
+    def test_muted_member_does_not_send_typing_but_receives_it(self):
+        async def scenario():
+            await database_sync_to_async(
+                GroupMember.objects.filter(
+                    group=self.group, user=self.member,
+                ).update
+            )(role='muted', permissions=[])
+            owner_ws, connected, _ = await self.connect_ws(
+                f'/ws/chat/group/{self.group.id}/', self.owner_client,
+            )
+            self.assertTrue(connected)
+            member_ws, connected, _ = await self.connect_ws(
+                f'/ws/chat/group/{self.group.id}/', self.member_client,
+            )
+            self.assertTrue(connected)
+            try:
+                await member_ws.send_json_to({'type': 'typing', 'active': True})
+                self.assertTrue(await owner_ws.receive_nothing(timeout=0.2))
+
+                await owner_ws.send_json_to({'type': 'typing', 'active': True})
+                event = await member_ws.receive_json_from(timeout=2)
+                self.assertEqual(event['type'], 'typing')
+                self.assertEqual(event['user_id'], self.owner.id)
+            finally:
+                await self.disconnect_ws(owner_ws, member_ws)
 
         async_to_sync(scenario)()
 

@@ -1,11 +1,12 @@
-from django.http import JsonResponse
-from django.shortcuts import render, redirect, get_object_or_404
+from django.http import Http404, JsonResponse
+from django.shortcuts import render, redirect
 from django.contrib.auth.decorators import login_required
 from django.db.models import Max, Q
 from django.contrib.auth import get_user_model
 from django.template.loader import render_to_string
 
 from chat.models import Message
+from chat.utils.peers import visible_direct_peer
 from chat.utils.history import (
     build_earlier_url, load_direct_page, parse_before,
 )
@@ -96,7 +97,9 @@ def main_chat(request):
     if user_id:
         if not str(user_id).isdigit():
             return redirect('main')
-        active_user = get_object_or_404(User, id=user_id)
+        active_user = visible_direct_peer(user, user_id)
+        if active_user is None:
+            raise Http404
         active_chat_id = str(active_user.id)
         mark_conversation_read(user, f'direct:{active_user.id}')
         messages, has_earlier = load_direct_page(

@@ -275,6 +275,29 @@ class StaffPrivilegeEscalationTests(TestCase):
         self.target.refresh_from_db()
         self.assertTrue(self.target.check_password('123'))
 
+    def test_staff_change_form_hides_password_hash_and_is_staff(self):
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Пароль задан')
+        self.assertNotContains(response, 'name="is_staff"')
+        body = response.content.decode()
+        self.assertNotIn('pbkdf2', body)
+        self.assertNotIn(self.target.password, body)
+
+        response = self.client.post(self.url, {
+            'username': 'victim',
+            'nick': 'VictimNick',
+            'ban_reason': 'спам',
+            'is_active': 'on',
+            'is_staff': 'on',
+        })
+        self.assertEqual(response.status_code, 302)
+        self.target.refresh_from_db()
+        self.assertFalse(self.target.is_staff)
+        self.assertEqual(self.target.nick, 'VictimNick')
+        self.assertEqual(self.target.ban_reason, 'спам')
+        self.assertTrue(self.target.check_password('123'))
+
     def test_staff_cannot_set_is_staff_via_password_page(self):
         """П-66: сотрудник не может выдавать is_staff через форму пользователя."""
         old_is_staff = self.target.is_staff
