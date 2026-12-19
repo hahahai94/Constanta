@@ -256,6 +256,15 @@ class MobileLayoutTests(TestCase):
         self.assertContains(response, 'enterkeyhint="send"')
         self.assertContains(response, 'id="jump-to-bottom"')
 
+    def test_other_static_screens_have_mobile_classes(self):
+        for name, css_class in (
+            ('groups', 'groups-page'),
+            ('channel_list', 'channels-page'),
+            ('users_catalog', 'people-page'),
+        ):
+            with self.subTest(name=name):
+                response = self.client.get(reverse(name))
+                self.assertContains(response, css_class)
 
 
 class ImageViewerTests(TestCase):

@@ -1327,6 +1327,14 @@ a:hover .user-name { color: var(--text); }
 
 .channel-back:hover { color: #fff; opacity: 1; }
 
+/* Кнопки «Читать» и «Подписаться» в карточке канала из каталога. */
+.channel-discover-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
 .channel-header .btn-light {
     background: #fff;
     color: #2b2f55;
@@ -2555,6 +2563,154 @@ textarea.composer-input {
     .profile-cover { height: 108px; }
     .user-card { padding: 16px; }
     .channel-actions { margin-left: 0; width: 100%; }
+}
+
+/* ===== Мобильная полировка остальных экранов ===== */
+@media (max-width: 767.98px) {
+    /* Вход: форма должна помещаться на первом экране, без крупной шапки. */
+    .auth-page { padding: 12px 12px; align-items: flex-start; }
+    .auth-shell { border-radius: 20px; }
+    .auth-aside { padding: 16px 18px; }
+    .auth-brand { margin-bottom: 8px; font-size: 16px; }
+    .auth-aside h1 { font-size: 1.1rem; margin-bottom: 0; }
+    .auth-card { padding: 20px 18px 22px; }
+    .auth-card-head { margin-bottom: 16px; }
+    .auth-card-head h3 { font-size: 21px; }
+    .auth-card .mb-4 { margin-bottom: 1rem !important; }
+    .auth-submit { min-height: 48px; }
+
+    /* Каталог людей: компактные строки вместо высоких карточек. */
+    .people-page { padding-top: 12px !important; }
+    .people-page .search-bar { padding: 10px; margin-bottom: 14px; border-radius: 16px; }
+    .people-page .search-bar .input-group .form-control { padding: 10px 8px; }
+    .people-page .search-bar .btn { padding: 8px 14px; min-height: 44px; }
+    .people-page .row.g-3 { --bs-gutter-y: 10px; }
+    .people-page .user-card { position: relative; padding: 10px 12px; border-radius: 16px; }
+    .people-page .user-avatar { width: 46px; height: 46px; border-width: 2px; margin-right: 10px !important; }
+    .people-page .user-card .flex-grow-1 { padding-right: 98px; }
+    .people-page .user-name {
+        font-size: 14.5px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .people-page .user-username {
+        font-size: 12.5px;
+        margin-bottom: 3px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .people-page .btn-write {
+        position: absolute;
+        right: 12px;
+        top: 50%;
+        transform: translateY(-50%);
+        margin-top: 0;
+        padding: 9px 12px;
+        font-size: 12.5px;
+    }
+    .people-page .btn-write:hover { transform: translateY(-50%); }
+
+    /* Группы: карточка превращается в строку списка. */
+    .groups-page { padding-top: 12px !important; }
+    .groups-page > .d-flex { margin-bottom: 14px !important; }
+    .groups-page h2 { font-size: 1.35rem; }
+    .groups-page > .d-flex > .btn { min-height: 44px; }
+    .groups-page .row.g-4 { --bs-gutter-y: 10px; }
+    .groups-page .card-modern {
+        display: flex !important;
+        flex-direction: row !important;
+        align-items: center;
+        gap: 10px;
+        padding: 12px 14px;
+        margin-bottom: 0;
+        border-radius: 16px;
+    }
+    .groups-page .card-modern > .d-flex.align-items-center {
+        flex: 1 1 auto;
+        min-width: 0;
+        margin-bottom: 0 !important;
+    }
+    .groups-page .card-modern .avatar-60 { width: 46px; height: 46px; margin-right: 10px !important; }
+    .groups-page .card-modern h5 { font-size: 15px; }
+    .groups-page .card-modern > p { display: none; }
+    .groups-page .card-modern > .d-grid { flex: 0 0 auto; }
+    .groups-page .card-modern .btn {
+        padding: 9px 12px;
+        font-size: 12.5px;
+        border-radius: 12px;
+        white-space: nowrap;
+    }
+    .groups-page .card-modern .btn i { display: none; }
+
+    /* Каналы: компактные карточки и перенос кнопок в «Других каналах». */
+    .channels-page { padding-top: 12px !important; }
+    .channels-page > .d-flex { margin-bottom: 14px !important; }
+    .channels-page h2,
+    .channels-page h3 { font-size: 1.35rem; }
+    .channels-page h3.mt-5 { margin-top: 24px !important; margin-bottom: 12px !important; }
+    .channels-page > .d-flex > .btn { min-height: 44px; }
+    .channels-page .row.g-4 { --bs-gutter-y: 10px; }
+    .channels-page .card-modern {
+        padding: 12px 14px;
+        margin-bottom: 0;
+        border-radius: 16px;
+    }
+    .channels-page .card-modern .mb-3 { margin-bottom: 10px !important; }
+    .channels-page .card-modern .avatar-60 { width: 46px; height: 46px; margin-right: 10px !important; }
+    .channels-page .card-modern h5 { font-size: 15px; }
+    .channels-page .card-modern .btn-sm { padding: 6px 10px; font-size: 12.5px; }
+    .channels-page .channel-discover-card {
+        flex-wrap: wrap;
+        row-gap: 10px;
+    }
+    .channels-page .channel-discover-card .avatar-50 {
+        width: 46px;
+        height: 46px;
+        margin-right: 10px !important;
+    }
+    .channels-page .channel-discover-card .channel-discover-actions {
+        width: 100%;
+        margin-left: 0;
+    }
+    .channels-page .channel-discover-card .channel-discover-actions > a,
+    .channels-page .channel-discover-card .channel-discover-actions > form {
+        flex: 1 1 0;
+        display: flex;
+    }
+    .channels-page .channel-discover-card .channel-discover-actions .btn {
+        width: 100%;
+        padding: 8px 10px;
+        font-size: 13px;
+    }
+
+    /* Модалки на телефоне — шторки снизу на всю ширину. */
+    .modal-dialog,
+    .modal-dialog-centered {
+        position: fixed !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        top: auto !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        min-height: 0 !important;
+        margin: 0 !important;
+        transform: none !important;
+    }
+    .modal-content {
+        max-height: 90dvh;
+        overflow-y: auto;
+        border-radius: 22px 22px 0 0 !important;
+        border-bottom: 0 !important;
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    .modal-body { padding: 16px 18px; }
+    .modal-footer { padding: 12px 18px 16px; gap: 8px; }
+    .modal-footer .btn { min-height: 44px; flex: 1 1 auto; }
+    .modal-footer .btn-close { flex: 0 0 auto; }
+    .modal-backdrop.show { opacity: 0.55; }
 }
 
 @media (prefers-reduced-motion: reduce) {

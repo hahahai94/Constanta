@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Каналы — Constanta{% endblock %}
 {% block content %}
-<div class="container py-4">
+<div class="container py-4 channels-page">
   <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
     <h2 class="mb-0"><i class="fa-solid fa-bullhorn me-2"></i>Каналы</h2>
     <button type="button" class="btn btn-primary rounded-pill px-4" data-bs-toggle="modal" data-bs-target="#createChannelModal"><i class="fa-solid fa-plus me-2"></i>Создать канал</button>
@@ -50,17 +50,19 @@
   <div class="row g-4">
     {% for ch in discover_channels %}
     <div class="col-md-6 col-lg-4">
-      <div class="card-modern d-flex align-items-center">
+      <div class="card-modern channel-discover-card d-flex align-items-center">
         <img src="{{ ch.get_avatar_url }}" class="avatar-50 me-3" alt="">
         <div class="flex-grow-1 min-width-0">
           <h5 class="mb-0 text-truncate">{{ ch.name }}</h5>
-          <small class="text-muted">Владелец: {{ ch.owner.username }}</small>
+          <small class="text-muted d-block text-truncate">Владелец: {{ ch.owner.username }}</small>
         </div>
-        <a href="{% url 'channel_view' ch.id %}" class="btn btn-sm btn-outline-primary rounded-pill px-3 me-2">Читать</a>
-        <form method="post" action="{% url 'join_channel' ch.id %}">
-          {% csrf_token %}
-          <button class="btn btn-sm btn-primary rounded-pill px-3">Подписаться</button>
-        </form>
+        <div class="channel-discover-actions">
+          <a href="{% url 'channel_view' ch.id %}" class="btn btn-sm btn-outline-primary rounded-pill px-3">Читать</a>
+          <form method="post" action="{% url 'join_channel' ch.id %}">
+            {% csrf_token %}
+            <button class="btn btn-sm btn-primary rounded-pill px-3">Подписаться</button>
+          </form>
+        </div>
       </div>
     </div>
     {% endfor %}
