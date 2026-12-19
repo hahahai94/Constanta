@@ -267,6 +267,24 @@ class MobileLayoutTests(TestCase):
                 self.assertContains(response, css_class)
 
 
+class MobileAssetsTests(TestCase):
+    def test_polling_is_adaptive_and_pauses_when_hidden(self):
+        js_dir = Path(settings.BASE_DIR) / 'static' / 'js'
+        messages = (js_dir / 'chat-messages.js').read_text(encoding='utf-8')
+        channel = (js_dir / 'channel.js').read_text(encoding='utf-8')
+        notifications = (js_dir / 'notifications.js').read_text(encoding='utf-8')
+        for name, source in (('chat', messages), ('channel', channel)):
+            with self.subTest(script=name):
+                self.assertIn('POLL_SOCKET_MS = 5000', source)
+                self.assertIn('POLL_FALLBACK_MS = 2000', source)
+                self.assertIn('POLL_MAX_RETRY_MS = 30000', source)
+                self.assertIn("document.addEventListener('visibilitychange'", source)
+                self.assertNotIn('}, 1000);', source)
+        self.assertIn('POLL_INTERVAL_MS = 8000', notifications)
+        self.assertIn('document.hidden', notifications)
+        self.assertNotIn('setInterval(pollNotifications, 4000)', notifications)
+
+
 class ImageViewerTests(TestCase):
     """П-…: изображение открывается в полный экран и скачивается."""
 

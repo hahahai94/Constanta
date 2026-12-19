@@ -102,13 +102,23 @@ function requestPoll(force) {
         fetch(url, { headers: {'X-Requested-With': 'XMLHttpRequest'} })
             .then(r => {
                 if (r.status === 429) return { rateLimited: true };
-                return r.ok ? r.json() : null;
+                if (!r.ok) return { failed: true };
+                return r.json();
             })
             .then(data => {
                 if (data && data.rateLimited) {
                     scheduleCatchup(CATCHUP_RETRY_MS);
                     return data;
                 }
+                if (data && data.failed) {
+                    pollFailures += 1;
+                    return null;
+                }
+                if (!data) {
+                    pollFailures += 1;
+                    return null;
+                }
+                pollFailures = 0;
                 if (data && data.count > 0) {
                     if (postsContainer) {
                         const empty = postsContainer.querySelector('p.text-muted');
@@ -140,7 +150,7 @@ function requestPoll(force) {
                 }
                 return data;
             })
-            .catch(() => null)
+            .catch(() => { pollFailures += 1; return null; })
             .then(data => {
                 isPolling = false;
                 if (pendingForcedPoll && !document.hidden) {
@@ -165,18 +175,66 @@ function doPoll(force) {
     return requestPoll(!!force);
 }
 
+// Как и в чате: при живом WebSocket опрос редкий, без него чаще,
+// а при ошибках сети интервал растёт, экономя батарею и лимиты.
+const POLL_SOCKET_MS = 5000;
+const POLL_FALLBACK_MS = 2000;
+const POLL_MAX_RETRY_MS = 30000;
+let pollFailures = 0;
+let pollTimer = null;
+
+function nextPollDelay() {
+    const base = (realtimeSocket && realtimeSocket.isConnected())
+        ? POLL_SOCKET_MS : POLL_FALLBACK_MS;
+    if (pollFailures <= 0) return base;
+    return Math.min(base * Math.pow(2, Math.min(pollFailures, 4)), POLL_MAX_RETRY_MS);
+}
+
+function schedulePoll() {
+    if (pollTimer) {
+        clearTimeout(pollTimer);
+        pollTimer = null;
+    }
+    if (document.hidden) return;
+    pollTimer = setTimeout(function() {
+        pollTimer = null;
+        if (document.hidden) return;
+        doPoll(false).then(schedulePoll, schedulePoll);
+    }, nextPollDelay());
+}
+
 if (channelId) {
     if (typeof window.createChatSocket === 'function') {
         realtimeSocket = window.createChatSocket({
             path: '/ws/chat/channel/' + encodeURIComponent(channelId) + '/',
-            onOpen: function() { doPoll(true); },
-            onClose: function() { if (!document.hidden) doPoll(); },
+            onOpen: function() {
+                pollFailures = 0;
+                schedulePoll();
+                doPoll(true);
+            },
+            onClose: function() {
+                schedulePoll();
+                if (!document.hidden) doPoll();
+            },
             onMessage: appendRealtimePost
         });
     }
-    setInterval(function() { doPoll(false); }, 1000);
+    schedulePoll();
     document.addEventListener('visibilitychange', function() {
-        if (!document.hidden) doPoll();
+        if (document.hidden) {
+            if (pollTimer) {
+                clearTimeout(pollTimer);
+                pollTimer = null;
+            }
+            return;
+        }
+        pollFailures = 0;
+        doPoll(true);
+        schedulePoll();
+    });
+    window.addEventListener('online', function() {
+        pollFailures = 0;
+        if (!document.hidden) doPoll(true);
     });
 }
 

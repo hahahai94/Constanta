@@ -129,9 +129,13 @@
             headers: { 'X-Requested-With': 'XMLHttpRequest' },
             credentials: 'same-origin'
         })
-            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (r) {
+                if (!r.ok) throw new Error('poll-failed');
+                return r.json();
+            })
             .then(function (data) {
                 if (!data) return;
+                failures = 0;
                 if (data.cursor) since = data.cursor;
                 updateBadge(notifBadge, data.unread_notifications_count, 'notification');
                 updateBadge(chatBadge, data.unread_messages_count, 'chat');
@@ -154,14 +158,56 @@
                     refreshChatList();
                 }
             })
-            .catch(function () {})
+            .catch(function () {
+                failures += 1;
+            })
             .finally(function () {
                 polling = false;
+                schedulePoll();
             });
     }
 
-    setInterval(pollNotifications, 4000);
+    // Редкий опрос в фоне экономит батарею; при ошибках интервал растёт,
+    // а в скрытой вкладке опрос полностью останавливается.
+    const POLL_INTERVAL_MS = 8000;
+    const POLL_MAX_INTERVAL_MS = 60000;
+    let failures = 0;
+    let pollTimer = null;
+
+    function nextPollDelay() {
+        if (failures <= 0) return POLL_INTERVAL_MS;
+        return Math.min(
+            POLL_INTERVAL_MS * Math.pow(2, Math.min(failures, 4)),
+            POLL_MAX_INTERVAL_MS
+        );
+    }
+
+    function schedulePoll() {
+        if (pollTimer) {
+            clearTimeout(pollTimer);
+            pollTimer = null;
+        }
+        if (document.hidden) return;
+        pollTimer = setTimeout(function () {
+            pollTimer = null;
+            pollNotifications();
+        }, nextPollDelay());
+    }
+
+    schedulePoll();
     document.addEventListener('visibilitychange', function () {
+        if (document.hidden) {
+            if (pollTimer) {
+                clearTimeout(pollTimer);
+                pollTimer = null;
+            }
+            return;
+        }
+        failures = 0;
+        pollNotifications();
+    });
+    window.addEventListener('online', function () {
+        failures = 0;
         if (!document.hidden) pollNotifications();
     });
 })();

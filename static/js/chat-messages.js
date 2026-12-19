@@ -699,7 +699,8 @@
                     fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
                         .then(function(r) {
                             if (r.status === 429) return { rateLimited: true };
-                            return r.ok ? r.json() : null;
+                            if (!r.ok) return { failed: true };
+                            return r.json();
                         })
                         .then(function(data) {
                             if (data && data.rateLimited) {
@@ -707,6 +708,15 @@
                                 scheduleCatchup(CATCHUP_RETRY_MS);
                                 return;
                             }
+                            if (data && data.failed) {
+                                pollFailures += 1;
+                                return;
+                            }
+                            if (!data) {
+                                pollFailures += 1;
+                                return;
+                            }
+                            pollFailures = 0;
                             payload = data;
                             if (!data || data.count === 0) {
                                 if (!pendingForcedPoll) catchupBudget = 0;
@@ -720,17 +730,22 @@
                             if (window.filterHtmlAfterCursor) {
                                 html = window.filterHtmlAfterCursor(html, pollState.cursor);
                             }
-                            let inserted = false;
+                            let added = 0;
                             if (container && html) {
                                 removeEmptyState();
-                                inserted = window.appendUniqueMessages
-                                    ? window.appendUniqueMessages(container, html)
-                                    : (container.insertAdjacentHTML('beforeend', html), true);
+                                added = insertMessagesCounting(html);
                             }
                             if (window.advanceCursor) {
                                 window.advanceCursor(pollState, data.cursor);
                             }
-                            if (inserted && wasAtBottom) window.scrollToBottom();
+                            if (added > 0) {
+                                if (wasAtBottom) {
+                                    window.scrollToBottom();
+                                } else {
+                                    awayCount += added;
+                                    updateJumpButton();
+                                }
+                            }
                             if (typeof config.onServerData === 'function') {
                                 config.onServerData(data);
                             }
@@ -745,7 +760,7 @@
                                 catchupBudget = 0;
                             }
                         })
-                        .catch(function() {})
+                        .catch(function() { pollFailures += 1; })
                         .finally(function() {
                             isPolling = false;
                             if (pendingForcedPoll && !document.hidden) {
@@ -770,10 +785,50 @@
                 return requestPoll(!!force);
             };
 
-            window.autoRefreshInterval = setInterval(function() {
-                window.doPoll(false);
-            }, 1000);
+            // Опрос — только резерв: при живом WebSocket достаточно редкой
+            // проверки, без него — чаще, а при ошибках сети интервал растёт,
+            // чтобы не будить телефон и не упираться в лимит запросов.
+            const POLL_SOCKET_MS = 5000;
+            const POLL_FALLBACK_MS = 2000;
+            const POLL_MAX_RETRY_MS = 30000;
+            let pollFailures = 0;
+            let pollTimer = null;
+
+            function nextPollDelay() {
+                const base = realtimeConnected ? POLL_SOCKET_MS : POLL_FALLBACK_MS;
+                if (pollFailures <= 0) return base;
+                return Math.min(base * Math.pow(2, Math.min(pollFailures, 4)), POLL_MAX_RETRY_MS);
+            }
+
+            function schedulePoll() {
+                if (pollTimer) {
+                    clearTimeout(pollTimer);
+                    pollTimer = null;
+                }
+                if (document.hidden) return;
+                pollTimer = setTimeout(function() {
+                    pollTimer = null;
+                    if (document.hidden) return;
+                    window.doPoll(false).then(schedulePoll, schedulePoll);
+                }, nextPollDelay());
+            }
+
+            window.autoRefreshInterval = null;
+            schedulePoll();
             document.addEventListener('visibilitychange', function() {
+                if (document.hidden) {
+                    if (pollTimer) {
+                        clearTimeout(pollTimer);
+                        pollTimer = null;
+                    }
+                    return;
+                }
+                pollFailures = 0;
+                window.doPoll(true);
+                schedulePoll();
+            });
+            window.addEventListener('online', function() {
+                pollFailures = 0;
                 if (!document.hidden) window.doPoll(true);
             });
 
@@ -782,6 +837,8 @@
                     path: config.wsPath,
                     onOpen: function() {
                         realtimeConnected = true;
+                        pollFailures = 0;
+                        schedulePoll();
                         // Догоняем сообщения, которые могли прийти между
                         // загрузкой страницы и открытием сокета.
                         window.doPoll(true);
@@ -790,6 +847,7 @@
                         realtimeConnected = false;
                         typingStopPending = false;
                         clearAllTyping();
+                        schedulePoll();
                         if (!document.hidden) window.doPoll();
                     },
                     onMessage: handleRealtimeMessage
