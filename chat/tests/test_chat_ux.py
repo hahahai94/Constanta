@@ -268,6 +268,18 @@ class MobileLayoutTests(TestCase):
 
 
 class MobileAssetsTests(TestCase):
+    def test_manifest_icons_are_real_pngs(self):
+        static_dir = Path(settings.BASE_DIR) / 'static'
+        manifest = json.loads((static_dir / 'manifest.json').read_text(encoding='utf-8'))
+        sizes = {icon.get('sizes') for icon in manifest['icons']}
+        self.assertTrue({'192x192', '512x512'} <= sizes)
+        for icon in manifest['icons']:
+            with self.subTest(src=icon.get('src')):
+                rel = icon['src'].removeprefix('/static/')
+                path = static_dir / rel
+                self.assertTrue(path.is_file(), path)
+                self.assertEqual(path.read_bytes()[:8], b'\x89PNG\r\n\x1a\n')
+
     def test_polling_is_adaptive_and_pauses_when_hidden(self):
         js_dir = Path(settings.BASE_DIR) / 'static' / 'js'
         messages = (js_dir / 'chat-messages.js').read_text(encoding='utf-8')
