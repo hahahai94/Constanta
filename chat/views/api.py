@@ -52,6 +52,33 @@ from chat.utils.group_permissions import (
 logger = logging.getLogger(__name__)
 User = get_user_model()
 
+
+def _created_message_response(request, msg, template_name, receiver):
+    """Ответ после уже закоммиченного сообщения.
+
+    Сбой рендера не превращается в 500: клиент получил бы «ошибку» и
+    отправил то же сообщение второй раз.
+    """
+    html = ''
+    if template_name:
+        try:
+            from django.template.loader import render_to_string
+            html = render_to_string(template_name, {
+                'messages': [msg],
+                'request': request,
+                'user': request.user,
+            })
+        except Exception:
+            logger.exception('Failed to render message %s', msg.id)
+    return JsonResponse({
+        'status': 'ok',
+        'html': html,
+        'message_id': str(msg.id),
+        'cursor': _format_poll_cursor(msg),
+        'preview': msg.preview_text,
+        'peer_id': receiver.id if receiver is not None else None,
+    })
+
 # Сколько новых сообщений отдавать за один опрос. Пачка больше этого
 # догоняется следующими опросами, а не одним тяжёлым ответом.
 POLL_MAX_MESSAGES = 30
@@ -170,17 +197,13 @@ def send_message(request):
                     reply_msg = None
 
     receiver = None
+    group_obj = None
+    template_name = None
     try:
         if user_id:
             receiver = visible_direct_peer(request.user, user_id)
             if receiver is None:
                 raise Http404
-            msg = Message.objects.create(
-                sender=request.user, receiver=receiver, group=None,
-                content=content, attachment=attachment,
-                attachment_type=attachment_type, reply_to=reply_msg,
-                attachment_original_name=attachment_original_name,
-            )
             template_name = 'parts/message_list.html'
         elif group_id:
             try:
@@ -200,71 +223,68 @@ def send_message(request):
                     {'status': 'error', 'message': 'Вы заблокированы в этой группе'},
                     status=403,
                 )
-            msg = Message.objects.create(
-                sender=request.user, receiver=None, group=group_obj,
-                content=content, attachment=attachment,
-                attachment_type=attachment_type, reply_to=reply_msg,
-                attachment_original_name=attachment_original_name,
-            )
             template_name = 'parts/group_message_list.html'
         else:
             return JsonResponse({'status': 'error', 'message': 'Нет получателя'}, status=400)
 
-        if content:
-            try:
-                mentioned_ids = parse_mentions(
-                    content, group=msg.group, receiver=receiver)
-                if mentioned_ids:
-                    msg.mentions = json.dumps(mentioned_ids)
-                    msg.save(update_fields=['mentions'])
-                    mention_url = (
-                        f'{reverse("main")}?user_id={request.user.id}'
-                        if receiver is not None
-                        else reverse('group_chat', args=[msg.group_id])
-                    )
-                    # один запрос вместо обращения к базе на каждое упоминание
-                    recipients = User.objects.filter(
-                        id__in=mentioned_ids).exclude(pk=request.user.pk)
-                    for mentioned_user in recipients:
-                        create_notification(
-                            user=mentioned_user,
-                            notification_type='mention',
-                            title='Упоминание',
-                            message=f'{request.user.username} упомянул вас: {content[:50]}',
-                            url=mention_url,
-                            related_message=msg,
-                            conversation_key=conversation_key_for_message(
-                                msg, mentioned_user),
-                        )
-            except Exception:
-                logger.exception('Failed to process mentions for message %s', msg.id)
+        with transaction.atomic():
+            if receiver is not None:
+                msg = Message.objects.create(
+                    sender=request.user, receiver=receiver, group=None,
+                    content=content, attachment=attachment,
+                    attachment_type=attachment_type, reply_to=reply_msg,
+                    attachment_original_name=attachment_original_name,
+                )
+            else:
+                msg = Message.objects.create(
+                    sender=request.user, receiver=None, group=group_obj,
+                    content=content, attachment=attachment,
+                    attachment_type=attachment_type, reply_to=reply_msg,
+                    attachment_original_name=attachment_original_name,
+                )
 
-        if receiver is not None:
-            notify_message_recipients(msg, [receiver.id])
-        elif msg.group_id is not None:
-            notify_message_recipients(
-                msg,
-                GroupMember.objects.filter(group_id=msg.group_id).values_list(
-                    'user_id', flat=True),
-            )
+            if content:
+                try:
+                    with transaction.atomic():
+                        mentioned_ids = parse_mentions(
+                            content, group=msg.group, receiver=receiver)
+                        if mentioned_ids:
+                            msg.mentions = json.dumps(mentioned_ids)
+                            msg.save(update_fields=['mentions'])
+                            mention_url = (
+                                f'{reverse("main")}?user_id={request.user.id}'
+                                if receiver is not None
+                                else reverse('group_chat', args=[msg.group_id])
+                            )
+                            recipients = User.objects.filter(
+                                id__in=mentioned_ids).exclude(pk=request.user.pk)
+                            for mentioned_user in recipients:
+                                create_notification(
+                                    user=mentioned_user,
+                                    notification_type='mention',
+                                    title='Упоминание',
+                                    message=f'{request.user.username} упомянул вас: {content[:50]}',
+                                    url=mention_url,
+                                    related_message=msg,
+                                    conversation_key=conversation_key_for_message(
+                                        msg, mentioned_user),
+                                )
+                except Exception:
+                    logger.exception('Failed to process mentions for message %s', msg.id)
 
-        transaction.on_commit(lambda: broadcast_message_created(msg))
+            if receiver is not None:
+                notify_message_recipients(msg, [receiver.id])
+            elif msg.group_id is not None:
+                notify_message_recipients(
+                    msg,
+                    GroupMember.objects.filter(group_id=msg.group_id).values_list(
+                        'user_id', flat=True),
+                )
 
-        from django.template.loader import render_to_string
-        html = render_to_string(template_name, {
-            'messages': [msg],
-            'request': request,
-            'user': request.user,
-        })
-        return JsonResponse({
-            'status': 'ok',
-            'html': html,
-            'message_id': msg.id,
-            'cursor': _format_poll_cursor(msg),
-            # Превью для списка чатов: обновляется без перезагрузки страницы.
-            'preview': msg.preview_text,
-            'peer_id': receiver.id if receiver is not None else None,
-        })
+            transaction.on_commit(
+                lambda message=msg: broadcast_message_created(message))
+
+        return _created_message_response(request, msg, template_name, receiver)
 
     except Http404:
         raise
@@ -353,10 +373,6 @@ def api_add_member(request):
         if 'add_members' not in actor_perms:
             return JsonResponse({'status': 'error', 'message': 'Нет прав'}, status=403)
 
-        max_members = getattr(settings, 'MAX_GROUP_MEMBERS', 500)
-        if GroupMember.objects.filter(group=group).count() >= max_members:
-            return JsonResponse({'status': 'error', 'message': f'Лимит участников группы ({max_members})'}, status=400)
-
         try:
             user = User.objects.get(
                 username=username, is_active=True, banned_at__isnull=True
@@ -364,10 +380,19 @@ def api_add_member(request):
         except User.DoesNotExist:
             return JsonResponse({'status': 'error', 'message': 'Пользователь не найден или заблокирован'}, status=404)
 
-        if GroupMember.objects.filter(group=group, user=user).exists():
-            return JsonResponse({'status': 'error', 'message': 'Пользователь уже в группе'}, status=400)
-
-        GroupMember.objects.create(group=group, user=user, role='member')
+        with transaction.atomic():
+            locked = Group.objects.select_for_update().filter(pk=group.pk).first()
+            if locked is None:
+                raise Http404
+            max_members = getattr(settings, 'MAX_GROUP_MEMBERS', 500)
+            if GroupMember.objects.filter(group=locked).count() >= max_members:
+                return JsonResponse(
+                    {'status': 'error', 'message': f'Лимит участников группы ({max_members})'},
+                    status=400,
+                )
+            if GroupMember.objects.filter(group=locked, user=user).exists():
+                return JsonResponse({'status': 'error', 'message': 'Пользователь уже в группе'}, status=400)
+            GroupMember.objects.create(group=locked, user=user, role='member')
         return JsonResponse({'status': 'ok'})
 
     except Http404:
@@ -614,10 +639,11 @@ def delete_message(request, message_id):
             status=403,
         )
 
-    msg.is_deleted = True
-    msg.save(update_fields=['is_deleted', 'updated_at'])
-    adjust_notifications_after_message_delete(msg)
-    transaction.on_commit(lambda: broadcast_message_deleted(msg))
+    with transaction.atomic():
+        msg.is_deleted = True
+        msg.save(update_fields=['is_deleted', 'updated_at'])
+        adjust_notifications_after_message_delete(msg)
+        transaction.on_commit(lambda message=msg: broadcast_message_deleted(message))
     return JsonResponse({'status': 'ok'})
 
 
@@ -699,47 +725,54 @@ def api_channel_post(request, channel_id):
         return JsonResponse({'status': 'error', 'message': 'Пустой пост'}, status=400)
     if len(content) > settings.MAX_MESSAGE_LENGTH:
         return JsonResponse({'status': 'error', 'message': 'Слишком длинное'}, status=400)
+    attachment_type = 'none'
+    attachment_original_name = ''
+    if attachment:
+        attachment_type, attachment_original_name, error = _validate_attachment(attachment)
+        if error:
+            return error
     try:
-        attachment_type = 'none'
-        attachment_original_name = ''
-        if attachment:
-            attachment_type, attachment_original_name, error = _validate_attachment(attachment)
-            if error:
-                return error
-        msg = Message.objects.create(
-            sender=request.user, channel=channel, receiver=None, group=None,
-            content=content, attachment=attachment, attachment_type=attachment_type,
-            attachment_original_name=attachment_original_name,
-        )
-        if content:
-            try:
-                mentioned_ids = parse_mentions(content, group=None, channel=channel)
-                if mentioned_ids:
-                    msg.mentions = json.dumps(mentioned_ids)
-                    msg.save(update_fields=['mentions'])
-                    recipients = User.objects.filter(
-                        id__in=mentioned_ids).exclude(pk=request.user.pk)
-                    for mentioned_user in recipients:
-                        create_notification(
-                            user=mentioned_user,
-                            notification_type='mention',
-                            title='Упоминание в канале',
-                            message=f'{request.user.username} упомянул вас в канале: {content[:50]}',
-                            url=f'/channel/{channel_id}/',
-                            related_message=msg,
-                            conversation_key=conversation_key_for_message(
-                                msg, mentioned_user),
-                        )
-            except Exception:
-                logger.exception('Failed to process mentions for channel post')
+        with transaction.atomic():
+            msg = Message.objects.create(
+                sender=request.user, channel=channel, receiver=None, group=None,
+                content=content, attachment=attachment, attachment_type=attachment_type,
+                attachment_original_name=attachment_original_name,
+            )
+            if content:
+                try:
+                    with transaction.atomic():
+                        mentioned_ids = parse_mentions(content, group=None, channel=channel)
+                        if mentioned_ids:
+                            msg.mentions = json.dumps(mentioned_ids)
+                            msg.save(update_fields=['mentions'])
+                            recipients = User.objects.filter(
+                                id__in=mentioned_ids).exclude(pk=request.user.pk)
+                            for mentioned_user in recipients:
+                                create_notification(
+                                    user=mentioned_user,
+                                    notification_type='mention',
+                                    title='Упоминание в канале',
+                                    message=f'{request.user.username} упомянул вас в канале: {content[:50]}',
+                                    url=f'/channel/{channel_id}/',
+                                    related_message=msg,
+                                    conversation_key=conversation_key_for_message(
+                                        msg, mentioned_user),
+                                )
+                except Exception:
+                    logger.exception('Failed to process mentions for channel post')
 
-        notify_message_recipients(
-            msg,
-            ChannelMember.objects.filter(channel_id=channel.id).values_list(
-                'user_id', flat=True),
-        )
-        transaction.on_commit(lambda: broadcast_message_created(msg))
-        return JsonResponse({'status': 'ok', 'cursor': _format_poll_cursor(msg)})
+            notify_message_recipients(
+                msg,
+                ChannelMember.objects.filter(channel_id=channel.id).values_list(
+                    'user_id', flat=True),
+            )
+            transaction.on_commit(
+                lambda message=msg: broadcast_message_created(message))
+        return JsonResponse({
+            'status': 'ok',
+            'message_id': str(msg.id),
+            'cursor': _format_poll_cursor(msg),
+        })
     except Exception:
         logger.exception('Failed to create channel post')
         return JsonResponse({'status': 'error', 'message': 'Ошибка сервера'}, status=500)

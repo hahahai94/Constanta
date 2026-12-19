@@ -107,10 +107,10 @@
   {% endif %}
 
   <div class="posts-container">
-  {% if posts_page and posts_page.has_next %}
+  {% if has_earlier %}
   <div class="text-center mb-3">
     <button class="btn btn-outline-primary btn-sm rounded-pill px-3" id="load-more-btn"
-            data-page="{{ posts_page.next_page_number }}">
+            data-before="{{ earlier_before }}">
       <i class="fa-solid fa-arrow-down me-1"></i>Загрузить ещё
     </button>
   </div>
@@ -120,5 +120,5 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="{% static 'js/channel.js' %}?v=20261217-1"></script>
+<script src="{% static 'js/channel.js' %}?v=20261219-1"></script>
 {% endblock %}

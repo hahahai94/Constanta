@@ -2,6 +2,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -60,18 +61,24 @@ def task_list_detail(request, list_id):
         action = request.POST.get('action')
 
         if action == 'add_task':
-            max_tasks = getattr(settings, 'MAX_TASKS_PER_LIST', DEFAULT_MAX_TASKS_PER_LIST)
-            if task_list.tasks.count() >= max_tasks:
-                messages.error(request, f'Лимит задач в одном списке ({max_tasks})')
-                return redirect('task_list_detail', list_id=list_id)
             form = TaskForm(request.POST)
-            if form.is_valid():
-                task = form.save(commit=False)
-                task.task_list = task_list
-                task.created_by = request.user
-                task.save()
-            else:
+            if not form.is_valid():
                 messages.error(request, f'{_first_error(form)}')
+            else:
+                with transaction.atomic():
+                    locked = TaskList.objects.select_for_update().filter(
+                        pk=task_list.pk, owner=request.user,
+                    ).first()
+                    max_tasks = getattr(
+                        settings, 'MAX_TASKS_PER_LIST', DEFAULT_MAX_TASKS_PER_LIST)
+                    if locked is None or locked.tasks.count() >= max_tasks:
+                        messages.error(
+                            request, f'Лимит задач в одном списке ({max_tasks})')
+                    else:
+                        task = form.save(commit=False)
+                        task.task_list = locked
+                        task.created_by = request.user
+                        task.save()
 
         elif action == 'toggle_task':
             task_id = _parse_task_id(request.POST.get('task_id'))

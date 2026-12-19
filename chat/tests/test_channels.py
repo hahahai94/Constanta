@@ -165,7 +165,8 @@ class ChannelViewTests(TestCase):
         )
         attachment_path = post.attachment.path
 
-        response = self.client.post(reverse('delete_channel', args=[ch.id]))
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(reverse('delete_channel', args=[ch.id]))
         self.assertRedirects(response, reverse('channel_list'))
         self.assertFalse(os.path.exists(avatar_path))
         self.assertFalse(os.path.exists(attachment_path))

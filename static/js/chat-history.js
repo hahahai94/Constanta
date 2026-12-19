@@ -17,12 +17,21 @@
 
             const previousHeight = container.scrollHeight;
             const anchor = container.querySelector('[data-message-id]');
-            const wrapper = document.createElement('div');
-            wrapper.innerHTML = data.html;
+            const wrapper = document.createElement('template');
+            wrapper.innerHTML = (data.html || '').trim();
 
-            while (wrapper.firstChild) {
-                container.insertBefore(wrapper.firstChild, anchor);
-            }
+            Array.from(wrapper.content.children).forEach(function(node) {
+                const messageId = node.dataset ? node.dataset.messageId : '';
+                if (messageId && window.deletedMessageIds &&
+                        window.deletedMessageIds.has(String(messageId))) {
+                    return;
+                }
+                if (messageId && container.querySelector(
+                        '[data-message-id="' + messageId + '"]')) {
+                    return;
+                }
+                container.insertBefore(node, anchor);
+            });
             container.scrollTop += container.scrollHeight - previousHeight;
 
             button.dataset.url = data.earlier_url || '';

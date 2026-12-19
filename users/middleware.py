@@ -99,16 +99,31 @@ class IPBanMiddleware:
     """
 
     CACHE_KEY = 'banned_ips'
+    GENERATION_KEY = 'banned_ips_generation'
     CACHE_TTL = 300
+    GENERATION_TTL = 60 * 60 * 24 * 30
 
     def __init__(self, get_response):
         self.get_response = get_response
 
     @classmethod
+    def bump_generation(cls):
+        """Сбрасывает список и двигает поколение, чтобы поздний set не ожил."""
+        cache.delete(cls.CACHE_KEY)
+        try:
+            cache.incr(cls.GENERATION_KEY)
+        except ValueError:
+            cache.set(cls.GENERATION_KEY, 1, cls.GENERATION_TTL)
+
+    @classmethod
     def banned_ips(cls):
         ips = cache.get(cls.CACHE_KEY)
-        if ips is None:
-            ips = set(BannedIP.objects.values_list('ip_address', flat=True))
+        if ips is not None:
+            return ips
+        generation = cache.get(cls.GENERATION_KEY, 0)
+        ips = set(BannedIP.objects.values_list('ip_address', flat=True))
+        # Бан могли снять, пока мы читали базу. Старый набор тогда не пишем.
+        if cache.get(cls.GENERATION_KEY, 0) == generation:
             cache.set(cls.CACHE_KEY, ips, cls.CACHE_TTL)
         return ips
 

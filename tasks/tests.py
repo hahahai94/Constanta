@@ -1,4 +1,4 @@
-from django.test import TestCase, Client
+from django.test import TestCase, Client, override_settings
 from django.urls import reverse
 from django.contrib.auth import get_user_model
 from tasks.models import TaskList, Task
@@ -76,6 +76,18 @@ class TaskValidationTests(TestCase):
             'action': 'add_task', 'title': 'x' * 201, 'description': '',
         })
         self.assertFalse(Task.objects.filter(task_list=self.task_list).exists())
+
+    @override_settings(MAX_TASKS_PER_LIST=1)
+    def test_task_cap_is_checked_with_the_list_locked(self):
+        Task.objects.create(
+            task_list=self.task_list, title='уже есть', created_by=self.user)
+        response = self.client.post(
+            reverse('task_list_detail', args=[self.task_list.id]),
+            {'action': 'add_task', 'title': 'вторая', 'description': ''},
+            follow=True,
+        )
+        self.assertEqual(Task.objects.filter(task_list=self.task_list).count(), 1)
+        self.assertContains(response, 'Лимит задач')
 
     def test_boundary_length_accepted(self):
         self.client.post(reverse('task_list_detail', args=[self.task_list.id]), {

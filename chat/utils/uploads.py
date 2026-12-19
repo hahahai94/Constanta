@@ -196,6 +196,8 @@ def normalize_upload(uploaded_file, *, max_bytes=None, max_pixels=MAX_IMAGE_PIXE
     картинки или документа нельзя. Бросает ``ValidationError``.
     """
     limit = settings.FILE_UPLOAD_MAX_MEMORY_SIZE if max_bytes is None else max_bytes
+    if uploaded_file.size == 0:
+        raise ValidationError('Пустой файл')
     if uploaded_file.size > limit:
         raise ValidationError('Файл слишком большой')
 
@@ -282,25 +284,46 @@ PREVIEW_MAX_EDGE = 480
 _PREVIEW_KEY = re.compile(r'[^0-9A-Za-z_-]')
 
 
+def _jpeg_is_readable(path):
+    try:
+        with Image.open(path) as image:
+            image.verify()
+        return path.stat().st_size > 0
+    except (OSError, ValueError):
+        return False
+
+
 def image_preview_path(source_path, cache_key):
     """Маленький JPEG рядом с оригиналом. Лента грузит его, полный файл — по клику.
 
     Файл кэшируется по ключу вложения, поэтому одна и та же картинка,
-    присланная много раз, не пережимается заново.
+    присланная много раз, не пережимается заново. Пишем в уникальный
+    временный файл и публикуем одним ``os.replace``. Битый кэш удаляется
+    и собирается заново; если собрать не вышло, кэш не остаётся.
     """
     key = _PREVIEW_KEY.sub('', str(cache_key))[:80] or 'preview'
     dest_dir = Path(settings.MEDIA_ROOT) / 'previews'
     dest = dest_dir / f'{key}.jpg'
-    if dest.is_file() and dest.stat().st_size > 0:
-        return dest
+    if dest.is_file():
+        if _jpeg_is_readable(dest):
+            return dest
+        dest.unlink(missing_ok=True)
 
     dest_dir.mkdir(parents=True, exist_ok=True)
-    with Image.open(source_path) as image:
-        image = ImageOps.exif_transpose(image)
-        if image.mode != 'RGB':
-            image = image.convert('RGB')
-        image.thumbnail((PREVIEW_MAX_EDGE, PREVIEW_MAX_EDGE), Image.Resampling.LANCZOS)
-        temporary = dest.with_suffix('.jpg.part')
-        image.save(temporary, 'JPEG', quality=75, optimize=True)
-    os.replace(temporary, dest)
+    temporary = dest_dir / f'{key}.{uuid.uuid4().hex}.jpg.part'
+    try:
+        with Image.open(source_path) as image:
+            image = ImageOps.exif_transpose(image)
+            if image.mode != 'RGB':
+                image = image.convert('RGB')
+            image.thumbnail((PREVIEW_MAX_EDGE, PREVIEW_MAX_EDGE), Image.Resampling.LANCZOS)
+            image.save(temporary, 'JPEG', quality=75, optimize=True)
+        os.replace(temporary, dest)
+    except Exception as exc:
+        temporary.unlink(missing_ok=True)
+        dest.unlink(missing_ok=True)
+        raise OSError('preview failed') from exc
+    if not _jpeg_is_readable(dest):
+        dest.unlink(missing_ok=True)
+        raise OSError('preview failed')
     return dest

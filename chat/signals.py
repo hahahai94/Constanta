@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
 
@@ -20,9 +21,19 @@ def delete_message_attachment(sender, instance, **kwargs):
     if not instance.attachment:
         return
     attachment_name = instance.attachment.name
-    if Message.objects.filter(attachment=attachment_name).exists():
+    if not attachment_name:
         return
-    _delete_file(instance.attachment)
+    storage = instance.attachment.storage
+
+    def _delete_if_unreferenced():
+        # Повторная проверка после коммита: параллельная отправка того же
+        # хеша могла уже вставить свою строку.
+        if Message.objects.filter(attachment=attachment_name).exists():
+            return
+        if storage.exists(attachment_name):
+            storage.delete(attachment_name)
+
+    transaction.on_commit(_delete_if_unreferenced)
 
 
 @receiver(post_delete, sender=Group)

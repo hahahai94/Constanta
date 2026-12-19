@@ -44,6 +44,27 @@
 
     window.chatGetCSRFToken = getCSRFToken;
 
+    function collectMessageIds(container) {
+        const ids = new Set();
+        if (!container) return ids;
+        container.querySelectorAll('[data-message-id]').forEach(function(node) {
+            ids.add(node.dataset.messageId);
+        });
+        return ids;
+    }
+
+    function hasNewOwnMessage(container, seenIds) {
+        if (!container) return false;
+        let found = false;
+        container.querySelectorAll('[data-message-id]').forEach(function(node) {
+            if (seenIds.has(node.dataset.messageId)) return;
+            if (node.querySelector('.message-own') || node.classList.contains('message-own')) {
+                found = true;
+            }
+        });
+        return found;
+    }
+
     window.initChatMessages = function(options) {
         const config = options || {};
         const container = document.getElementById('messages-container');
@@ -188,8 +209,12 @@
                     }
                 }).then(function(response) {
                     if (!response.ok) return;
-                    const message = btn.closest('[data-message-id]');
-                    if (message) message.remove();
+                    if (window.rememberDeletedMessage) {
+                        window.rememberDeletedMessage(btn.dataset.deleteId);
+                    } else {
+                        const message = btn.closest('[data-message-id]');
+                        if (message) message.remove();
+                    }
                 }).catch(function() {});
             });
         }
@@ -325,9 +350,12 @@
         }
 
         // ===== ОТПРАВКА =====
+        let sending = false;
         if (chatForm) {
             chatForm.addEventListener('submit', function(e) {
                 e.preventDefault();
+                if (sending) return;
+                sending = true;
                 const formData = new FormData(this);
                 const textContent = messageInput ? messageInput.value.trim() : '';
                 const hasFile = fileUpload && fileUpload.files.length > 0;
@@ -362,41 +390,62 @@
                     sendBtn.innerHTML = '<i class="fa-solid fa-hourglass-half"></i>';
                 }
 
-                fetch(this.action, { method: 'POST', body: formData })
-                    .then(function(r) { return r.json(); })
-                    .then(function(data) {
-                        sendingDiv.remove();
-                        if (data.status !== 'ok' || !data.html) {
-                            alert('Ошибка: ' + (data.message || data.error || 'Неизвестная'));
-                            return;
-                        }
+                const seenIds = collectMessageIds(container);
+
+                function clearComposer() {
+                    if (messageInput) messageInput.value = '';
+                    if (fileUpload) fileUpload.value = '';
+                    if (fileTagContainer) fileTagContainer.innerHTML = '';
+                    window.cancelReply();
+                    if (typingStopPending) sendTyping(false);
+                }
+
+                function showAccepted(data) {
+                    if (data.html) {
                         if (window.appendUniqueMessages) {
                             window.appendUniqueMessages(container, data.html);
                         } else if (container) {
                             container.insertAdjacentHTML('beforeend', data.html);
                         }
-                        const state = config.pollStateName
-                            ? window[config.pollStateName]
-                            : null;
-                        if (state && window.advanceCursor) {
-                            window.advanceCursor(state, data.cursor);
+                    }
+                    const state = config.pollStateName
+                        ? window[config.pollStateName]
+                        : null;
+                    if (state && window.advanceCursor && data.cursor) {
+                        window.advanceCursor(state, data.cursor);
+                    }
+                    window.scrollToBottom();
+                    if (typeof config.onServerData === 'function') {
+                        config.onServerData(data);
+                    }
+                    clearComposer();
+                    if (!data.html && window.doPoll) window.doPoll(true);
+                }
+
+                fetch(this.action, { method: 'POST', body: formData })
+                    .then(function(r) { return r.json(); })
+                    .then(function(data) {
+                        sendingDiv.remove();
+                        if (data.status === 'ok' && data.message_id) {
+                            showAccepted(data);
+                            return;
                         }
-                        window.scrollToBottom();
-                        if (typeof config.onServerData === 'function') {
-                            config.onServerData(data);
-                        }
-                        if (messageInput) messageInput.value = '';
-                        if (fileUpload) fileUpload.value = '';
-                        if (fileTagContainer) fileTagContainer.innerHTML = '';
-                        window.cancelReply();
-                        if (typingStopPending) sendTyping(false);
+                        alert('Ошибка: ' + (data.message || data.error || 'Неизвестная'));
                     })
                     .catch(function(err) {
                         sendingDiv.remove();
                         console.error('Error:', err);
-                        alert('Ошибка соединения');
+                        const recover = window.doPoll ? window.doPoll(true) : Promise.resolve();
+                        return Promise.resolve(recover).then(function() {
+                            if (hasNewOwnMessage(container, seenIds)) {
+                                clearComposer();
+                                return;
+                            }
+                            alert('Ошибка соединения');
+                        });
                     })
                     .finally(function() {
+                        sending = false;
                         if (sendBtn) {
                             sendBtn.disabled = false;
                             sendBtn.innerHTML = '<i class="fa-solid fa-paper-plane"></i>';
@@ -460,62 +509,108 @@
                         });
                     }
                 } else if (payload.type === 'message.deleted') {
-                    if (!container || !payload.message_id) return;
-                    const node = container.querySelector(
-                        '[data-message-id="' + payload.message_id + '"]');
-                    if (node) node.remove();
+                    if (window.rememberDeletedMessage) {
+                        window.rememberDeletedMessage(payload.message_id);
+                    } else if (container && payload.message_id) {
+                        const node = container.querySelector(
+                            '[data-message-id="' + payload.message_id + '"]');
+                        if (node) node.remove();
+                    }
                 }
             }
 
+            // Сколько полных пачек добирать за один заход. 5×30 сообщений
+            // далеко от лимита api_poll 300/мин, но закрывает обрыв сокета.
+            const POLL_PAGE = 30;
+            const CATCHUP_PAGES = 5;
+            let catchupBudget = 0;
+
+            function requestPoll(force) {
+                return new Promise(function(resolve) {
+                    if (isPolling) {
+                        if (force) pendingForcedPoll = true;
+                        resolve(null);
+                        return;
+                    }
+                    if (!pollState.param) {
+                        resolve(null);
+                        return;
+                    }
+                    if (document.hidden) {
+                        if (force || catchupBudget > 0) pendingForcedPoll = true;
+                        resolve(null);
+                        return;
+                    }
+                    if (realtimeConnected && !force && catchupBudget <= 0) {
+                        resolve(null);
+                        return;
+                    }
+                    isPolling = true;
+                    let payload = null;
+                    const url = '/api/poll/?' +
+                        (pollState.cursor
+                            ? 'after=' + encodeURIComponent(pollState.cursor) + '&'
+                            : '') +
+                        pollState.param;
+                    fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+                        .then(function(r) { return r.ok ? r.json() : null; })
+                        .then(function(data) {
+                            payload = data;
+                            if (!data || data.count === 0) {
+                                if (!pendingForcedPoll) catchupBudget = 0;
+                                return;
+                            }
+                            const wasAtBottom = container
+                                ? container.scrollHeight - container.scrollTop <=
+                                    container.clientHeight + 50
+                                : false;
+                            let inserted = false;
+                            if (container && data.html) {
+                                removeEmptyState();
+                                inserted = window.appendUniqueMessages
+                                    ? window.appendUniqueMessages(container, data.html)
+                                    : (container.insertAdjacentHTML('beforeend', data.html), true);
+                            }
+                            if (window.advanceCursor) {
+                                window.advanceCursor(pollState, data.cursor);
+                            }
+                            if (inserted && wasAtBottom) window.scrollToBottom();
+                            if (typeof config.onServerData === 'function') {
+                                config.onServerData(data);
+                            }
+                            if (data.count === POLL_PAGE && catchupBudget > 0) {
+                                catchupBudget -= 1;
+                                pendingForcedPoll = true;
+                            } else if (!pendingForcedPoll) {
+                                catchupBudget = 0;
+                            }
+                        })
+                        .catch(function() {})
+                        .finally(function() {
+                            isPolling = false;
+                            if (pendingForcedPoll && !document.hidden) {
+                                pendingForcedPoll = false;
+                                requestPoll(true).then(function() { resolve(payload); });
+                                return;
+                            }
+                            resolve(payload);
+                        });
+                });
+            }
+
             window.doPoll = function(force) {
-                if (isPolling) {
-                    if (force) pendingForcedPoll = true;
-                    return;
+                if (force) {
+                    catchupBudget = CATCHUP_PAGES;
+                    if (!document.hidden) pendingForcedPoll = false;
                 }
-                if (document.hidden || !pollState.param) return;
-                if (realtimeConnected && !force) return;
-                isPolling = true;
-                const url = '/api/poll/?' +
-                    (pollState.cursor
-                        ? 'after=' + encodeURIComponent(pollState.cursor) + '&'
-                        : '') +
-                    pollState.param;
-                fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
-                    .then(function(r) { return r.ok ? r.json() : null; })
-                    .then(function(data) {
-                        if (!data || data.count === 0) return;
-                        const wasAtBottom = container
-                            ? container.scrollHeight - container.scrollTop <=
-                                container.clientHeight + 50
-                            : false;
-                        let inserted = false;
-                        if (container && data.html) {
-                            removeEmptyState();
-                            inserted = window.appendUniqueMessages
-                                ? window.appendUniqueMessages(container, data.html)
-                                : (container.insertAdjacentHTML('beforeend', data.html), true);
-                        }
-                        if (window.advanceCursor) {
-                            window.advanceCursor(pollState, data.cursor);
-                        }
-                        if (inserted && wasAtBottom) window.scrollToBottom();
-                        if (typeof config.onServerData === 'function') {
-                            config.onServerData(data);
-                        }
-                    })
-                    .catch(function() {})
-                    .finally(function() {
-                        isPolling = false;
-                        if (pendingForcedPoll) {
-                            pendingForcedPoll = false;
-                            window.doPoll(true);
-                        }
-                    });
+                return requestPoll(!!force);
             };
 
-            window.autoRefreshInterval = setInterval(window.doPoll, 1000);
+            window.autoRefreshInterval = setInterval(function() {
+                window.doPoll(false);
+            }, 1000);
             document.addEventListener('visibilitychange', function() {
-                if (!document.hidden) window.doPoll();
+                if (!document.hidden) window.doPoll(true);
             });
 
             if (typeof window.createChatSocket === 'function' && config.wsPath) {

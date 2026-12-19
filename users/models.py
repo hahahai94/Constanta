@@ -233,7 +233,7 @@ class BannedIP(models.Model):
 def _invalidate_banned_ip_cache(sender, **kwargs):
     """Сбрасывает кеш списка банов, чтобы бан действовал сразу (П-32)."""
     from users.middleware import IPBanMiddleware
-    cache.delete(IPBanMiddleware.CACHE_KEY)
+    IPBanMiddleware.bump_generation()
 
 
 @receiver(post_delete, sender=User)

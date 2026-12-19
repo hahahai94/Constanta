@@ -49,10 +49,11 @@ class ChatAdminTests(TestCase):
         msg = Message.objects.create(sender=self.user, receiver=self.admin, content='delete me', attachment=file)
         msg_pk = msg.pk
         attachment_path = msg.attachment.path
-        response = self.client.post('/admin/chat/message/', {
-            'action': 'hard_delete_messages',
-            '_selected_action': [msg_pk],
-        })
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post('/admin/chat/message/', {
+                'action': 'hard_delete_messages',
+                '_selected_action': [msg_pk],
+            })
         self.assertEqual(response.status_code, 302)
         self.assertFalse(Message.objects.filter(pk=msg_pk).exists())
         self.assertFalse(os.path.exists(attachment_path))
@@ -69,10 +70,11 @@ class ChatAdminTests(TestCase):
         )
         attachment_path = message.attachment.path
 
-        response = self.client.post('/admin/chat/group/', {
-            'action': 'hard_delete_groups',
-            '_selected_action': [group.pk],
-        })
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post('/admin/chat/group/', {
+                'action': 'hard_delete_groups',
+                '_selected_action': [group.pk],
+            })
         self.assertEqual(response.status_code, 302)
         self.assertFalse(Group.objects.filter(pk=group.pk).exists())
         self.assertFalse(os.path.exists(avatar_path))

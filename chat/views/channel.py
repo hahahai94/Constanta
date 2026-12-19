@@ -3,7 +3,6 @@ from django.shortcuts import render, get_object_or_404, redirect
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.core.exceptions import ValidationError
-from django.core.paginator import Paginator
 from django.conf import settings
 from django.urls import reverse
 from django.views.decorators.http import require_POST
@@ -12,12 +11,24 @@ from chat.utils import (
     normalize_conversation_name, normalize_description,
 )
 from users.ratelimit import html_429, rate_limit
+from chat.utils.cursors import format_poll_cursor
+from chat.utils.history import load_message_page, parse_before
 from chat.utils.notifications import mark_conversation_read, message_unread_counts
 from chat.utils.uploads import normalize_avatar
 
 POSTS_PER_PAGE = 30
 CHANNEL_LIST_LIMIT = 100
 DISCOVER_LIST_LIMIT = 60
+
+
+def _channel_post_window(channel, before_raw):
+    """Новые сверху. ``before`` — курсор самого старого уже показанного поста."""
+    posts_qs = Message.objects.filter(channel=channel, is_deleted=False)
+    posts, has_earlier = load_message_page(
+        posts_qs, parse_before(before_raw), limit=POSTS_PER_PAGE, newest_first=True,
+    )
+    earlier_before = format_poll_cursor(posts[-1]) if has_earlier and posts else ''
+    return posts, has_earlier, earlier_before
 
 
 @login_required
@@ -58,30 +69,27 @@ def channel_view(request, channel_id):
     invite_url = ''
     if can_post:
         invite_url = request.build_absolute_uri(reverse('channel_invite', args=[channel.invite_token]))
-    posts_qs = Message.objects.filter(
-        channel=channel, is_deleted=False
-    ).select_related('sender').order_by('-created_at')
-    paginator = Paginator(posts_qs, POSTS_PER_PAGE)
-    page_number = request.GET.get('page', 1)
-    posts_page = paginator.get_page(page_number)
+    posts, has_earlier, earlier_before = _channel_post_window(
+        channel, request.GET.get('before', ''))
 
-    if request.headers.get('X-Requested-With') == 'XMLHttpRequest' and 'page' in request.GET:
+    if request.headers.get('X-Requested-With') == 'XMLHttpRequest' and 'before' in request.GET:
         from django.template.loader import render_to_string
         html = render_to_string('parts/channel_post_list.html', {
-            'posts': posts_page,
+            'posts': posts,
             'request': request,
         })
         from django.http import JsonResponse
         return JsonResponse({
             'html': html,
-            'has_next': posts_page.has_next(),
-            'page': posts_page.number,
+            'has_earlier': has_earlier,
+            'before': earlier_before,
         })
 
     return render(request, 'channel_view.html', {
         'channel': channel,
-        'posts': posts_page.object_list,
-        'posts_page': posts_page,
+        'posts': posts,
+        'has_earlier': has_earlier,
+        'earlier_before': earlier_before,
         'can_post': can_post,
         'invite_url': invite_url,
         'membership': membership,
@@ -151,14 +159,10 @@ def edit_channel(request, channel_id):
             old_avatar_storage.delete(old_avatar_name)
         return redirect('channel_view', channel_id=channel_id)
     membership = ChannelMember.objects.filter(channel=channel, user=request.user).first()
-    posts_qs = Message.objects.filter(
-        channel=channel, is_deleted=False
-    ).select_related('sender').order_by('-created_at')
-    paginator = Paginator(posts_qs, POSTS_PER_PAGE)
-    posts_page = paginator.get_page(1)
+    posts, has_earlier, earlier_before = _channel_post_window(channel, '')
     return render(request, 'channel_view.html', {
-        'channel': channel, 'posts': posts_page.object_list,
-        'posts_page': posts_page, 'can_post': True,
+        'channel': channel, 'posts': posts, 'can_post': True,
+        'has_earlier': has_earlier, 'earlier_before': earlier_before,
         'membership': membership, 'edit_mode': True,
     })
 

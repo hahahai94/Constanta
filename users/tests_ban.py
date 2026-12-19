@@ -283,3 +283,20 @@ class IpBanAuditTests(TestCase):
         log = AdminLog.objects.filter(action='ban_ip').first()
         self.assertIsNotNone(log)
         self.assertIn('10.10.10.10', log.description)
+
+
+class IpBanCacheGenerationTests(TestCase):
+    """Поздняя запись кеша не должна вернуть IP, который уже разбанили."""
+
+    def test_stale_set_does_not_restore_unbanned_ip(self):
+        from users.middleware import IPBanMiddleware
+        from users.models import BannedIP
+
+        cache.clear()
+        BannedIP.objects.create(ip_address='203.0.113.9')
+        seen = cache.get(IPBanMiddleware.GENERATION_KEY, 0)
+        stale = {'203.0.113.9'}
+        BannedIP.objects.filter(ip_address='203.0.113.9').delete()
+        if cache.get(IPBanMiddleware.GENERATION_KEY, 0) == seen:
+            cache.set(IPBanMiddleware.CACHE_KEY, stale, IPBanMiddleware.CACHE_TTL)
+        self.assertNotIn('203.0.113.9', IPBanMiddleware.banned_ips())

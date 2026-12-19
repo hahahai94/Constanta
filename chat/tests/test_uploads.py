@@ -324,8 +324,10 @@ class AttachmentDeduplicationTests(TestCase):
         )
         path = first.attachment.path
 
-        first.delete()
+        with self.captureOnCommitCallbacks(execute=True):
+            first.delete()
         self.assertTrue(Path(path).exists())
 
-        second.delete()
+        with self.captureOnCommitCallbacks(execute=True):
+            second.delete()
         self.assertFalse(Path(path).exists())

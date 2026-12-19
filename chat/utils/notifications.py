@@ -13,9 +13,14 @@ def create_notification(
     related_message=None,
     conversation_key='',
 ):
+    """Пишет уведомление сразу, чтобы оно жило в транзакции вызывающего кода.
+
+    Откат сообщения откатывает и упоминание. Отложенный ``on_commit`` после
+    успешного коммита уже не мог отменить запись, если рассылка потом падала.
+    """
     from users.models import Notification
 
-    transaction.on_commit(lambda: Notification.objects.create(
+    Notification.objects.create(
         user=user,
         notification_type=notification_type,
         title=title,
@@ -23,7 +28,7 @@ def create_notification(
         url=url,
         related_message=related_message,
         conversation_key=conversation_key,
-    ))
+    )
 
 
 def conversation_key_for_message(message, user):
@@ -68,10 +73,59 @@ def _notification_text(message):
     return f'{message.sender.username}: {preview}'
 
 
-def notify_message_recipients(message, recipient_ids):
-    """Создаёт/обновляет по одной непрочитанной записи на чат (атомарно, П-66)."""
+def _claim_message_notification(
+    recipient_id, key, title, url, text, message, now,
+):
+    """Одна непрочитанная запись на чат: +1, а при гонке вставки — повтор.
+
+    ``bulk_create(ignore_conflicts=True)`` глотал вторую вставку вместе с
+    увеличением счётчика. Если UPDATE не задел строку, вставляем; конфликт
+    уникального индекса означает, что параллельный запрос уже вставил её,
+    и тогда UPDATE повторяется.
+    """
+    from django.db import IntegrityError
     from users.models import Notification
 
+    def update_existing():
+        return Notification.objects.filter(
+            user_id=recipient_id,
+            notification_type='message',
+            is_read=False,
+            conversation_key=key,
+        ).update(
+            unread_count=F('unread_count') + 1,
+            title=title,
+            message=text,
+            url=url,
+            related_message=message,
+            updated_at=now,
+        )
+
+    for _attempt in range(2):
+        if update_existing():
+            return
+        try:
+            with transaction.atomic():
+                Notification.objects.create(
+                    user_id=recipient_id,
+                    notification_type='message',
+                    title=title,
+                    message=text,
+                    url=url,
+                    related_message=message,
+                    conversation_key=key,
+                    unread_count=1,
+                    created_at=now,
+                    updated_at=now,
+                )
+            return
+        except IntegrityError:
+            continue
+    update_existing()
+
+
+def notify_message_recipients(message, recipient_ids):
+    """Создаёт/обновляет по одной непрочитанной записи на чат."""
     recipient_ids = {
         int(recipient_id)
         for recipient_id in recipient_ids
@@ -80,50 +134,13 @@ def notify_message_recipients(message, recipient_ids):
     if not recipient_ids:
         return
 
-    def _run():
-        now = timezone.now()
-        key, title, url = _message_payload(message)
-        text = _notification_text(message)
-
-        existing_qs = Notification.objects.filter(
-            user_id__in=recipient_ids,
-            notification_type='message',
-            is_read=False,
-            conversation_key=key,
+    now = timezone.now()
+    key, title, url = _message_payload(message)
+    text = _notification_text(message)
+    for recipient_id in recipient_ids:
+        _claim_message_notification(
+            recipient_id, key, title, url, text, message, now,
         )
-        existing_user_ids = set(existing_qs.values_list('user_id', flat=True))
-
-        if existing_user_ids:
-            existing_qs.update(
-                unread_count=F('unread_count') + 1,
-                title=title,
-                message=text,
-                url=url,
-                related_message=message,
-                updated_at=now,
-            )
-
-        to_create = [
-            Notification(
-                user_id=recipient_id,
-                notification_type='message',
-                title=title,
-                message=text,
-                url=url,
-                related_message=message,
-                conversation_key=key,
-                unread_count=1,
-                created_at=now,
-                updated_at=now,
-            )
-            for recipient_id in recipient_ids
-            if recipient_id not in existing_user_ids
-        ]
-
-        if to_create:
-            Notification.objects.bulk_create(to_create, ignore_conflicts=True)
-
-    transaction.on_commit(_run)
 
 
 def mark_conversation_read(user, conversation_key):
@@ -208,23 +225,35 @@ def unread_summary(user):
 
 
 def adjust_notifications_after_message_delete(message):
-    """Убирает удалённое сообщение из счётчиков непрочитанного."""
+    """Убирает удалённое сообщение из счётчиков непрочитанного.
+
+    Счётчик уменьшается одним UPDATE. Предыдущее сообщение для превью
+    читается один раз на весь чат, а не на каждое уведомление.
+    """
     from chat.models import Message
     from users.models import Notification
 
     if message.group_id is not None:
+        scope = {'group_id': message.group_id}
+        conversation_key = f'group:{message.group_id}'
         notifications = Notification.objects.filter(
             notification_type='message',
             is_read=False,
-            conversation_key=f'group:{message.group_id}',
+            conversation_key=conversation_key,
         )
     elif message.channel_id is not None:
+        scope = {'channel_id': message.channel_id}
+        conversation_key = f'channel:{message.channel_id}'
         notifications = Notification.objects.filter(
             notification_type='message',
             is_read=False,
-            conversation_key=f'channel:{message.channel_id}',
+            conversation_key=conversation_key,
         )
     elif message.receiver_id is not None:
+        scope = {
+            'sender_id': message.sender_id,
+            'receiver_id': message.receiver_id,
+        }
         notifications = Notification.objects.filter(
             notification_type='message',
             is_read=False,
@@ -234,40 +263,32 @@ def adjust_notifications_after_message_delete(message):
     else:
         return
 
-    to_update = []
-    for note in notifications:
-        if note.unread_count > 1:
-            note.unread_count -= 1
-        else:
-            note.unread_count = 0
-            note.is_read = True
+    affected_ids = list(notifications.values_list('pk', flat=True))
+    if not affected_ids:
+        return
 
-        if note.related_message_id == message.id:
-            previous = Message.objects.filter(
-                **(
-                    {'group_id': message.group_id}
-                    if message.group_id is not None
-                    else {'channel_id': message.channel_id}
-                    if message.channel_id is not None
-                    else {
-                        'sender_id': message.sender_id,
-                        'receiver_id': message.receiver_id,
-                    }
-                ),
-                is_deleted=False,
-            ).exclude(pk=message.pk).order_by('-created_at').first()
-            if previous is not None:
-                note.related_message = previous
-                note.message = _notification_text(previous)
-                note.updated_at = timezone.now()
-            else:
-                note.is_read = True
-                note.unread_count = 0
+    previous = (
+        Message.objects.filter(is_deleted=False, **scope)
+        .exclude(pk=message.pk)
+        .order_by('-created_at', '-id')
+        .first()
+    )
+    notifications.filter(unread_count__gt=0).update(
+        unread_count=F('unread_count') - 1,
+    )
+    Notification.objects.filter(
+        pk__in=affected_ids, unread_count=0,
+    ).update(is_read=True)
 
-        to_update.append(note)
-
-    if to_update:
-        Notification.objects.bulk_update(to_update, [
-            'unread_count', 'is_read', 'related_message',
-            'message', 'updated_at',
-        ])
+    preview = Notification.objects.filter(
+        pk__in=affected_ids, related_message_id=message.id,
+    )
+    now = timezone.now()
+    if previous is not None:
+        preview.update(
+            related_message=previous,
+            message=_notification_text(previous),
+            updated_at=now,
+        )
+    else:
+        preview.update(is_read=True, unread_count=0, updated_at=now)
