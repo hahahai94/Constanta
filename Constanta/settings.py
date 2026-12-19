@@ -58,6 +58,7 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'users.middleware.BannedUserMiddleware',
     'users.middleware.IPBanMiddleware',
+    'Constanta.body_limit.UploadLimitMiddleware',
 ]
 
 ROOT_URLCONF = 'Constanta.urls'
@@ -142,6 +143,11 @@ MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
 FILE_UPLOAD_MAX_MEMORY_SIZE = env.int('FILE_UPLOAD_MAX_MEMORY_SIZE', default=10 * 1024 * 1024)
+FILE_UPLOAD_HANDLERS = [
+    'Constanta.body_limit.LimitedUploadHandler',
+    'django.core.files.uploadhandler.MemoryFileUploadHandler',
+    'django.core.files.uploadhandler.TemporaryFileUploadHandler',
+]
 DATA_UPLOAD_MAX_MEMORY_SIZE = env.int('DATA_UPLOAD_MAX_MEMORY_SIZE', default=10 * 1024 * 1024)
 
 LOGIN_URL = '/auth/'

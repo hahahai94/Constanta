@@ -18,17 +18,46 @@ def create_notification(
     Откат сообщения откатывает и упоминание. Отложенный ``on_commit`` после
     успешного коммита уже не мог отменить запись, если рассылка потом падала.
     """
-    from users.models import Notification
-
-    Notification.objects.create(
-        user=user,
-        notification_type=notification_type,
-        title=title,
-        message=message,
+    create_notifications(
+        [user],
+        notification_type,
+        title,
+        message,
         url=url,
         related_message=related_message,
         conversation_key=conversation_key,
     )
+
+
+def create_notifications(
+    users,
+    notification_type,
+    title,
+    message,
+    url='',
+    related_message=None,
+    conversation_key='',
+):
+    """Пишет уведомления пачкой: один INSERT вместо запроса на человека."""
+    from users.models import Notification
+
+    rows = [
+        Notification(
+            user=user,
+            notification_type=notification_type,
+            title=title,
+            message=message,
+            url=url,
+            related_message=related_message,
+            conversation_key=(
+                conversation_key(user) if callable(conversation_key) else conversation_key
+            ),
+        )
+        for user in users
+        if user is not None
+    ]
+    if rows:
+        Notification.objects.bulk_create(rows, batch_size=500)
 
 
 def conversation_key_for_message(message, user):
@@ -151,23 +180,32 @@ def mark_conversation_read(user, conversation_key):
     from chat.models import Message
     from users.models import Notification
 
-    updated = Notification.objects.filter(
+    unread_notes = Notification.objects.filter(
         user=user,
         conversation_key=conversation_key,
         is_read=False,
-    ).update(is_read=True)
-
+    )
+    peer_id = None
+    unread_direct = None
     if conversation_key.startswith('direct:'):
         try:
             peer_id = int(conversation_key.split(':', 1)[1])
         except (TypeError, ValueError):
-            return updated
-        Message.objects.filter(
-            sender_id=peer_id,
-            receiver=user,
-            is_read=False,
-            is_deleted=False,
-        ).update(is_read=True)
+            peer_id = None
+        if peer_id is not None:
+            unread_direct = Message.objects.filter(
+                sender_id=peer_id,
+                receiver=user,
+                is_read=False,
+                is_deleted=False,
+            )
+
+    if not unread_notes.exists() and (unread_direct is None or not unread_direct.exists()):
+        return 0
+
+    updated = unread_notes.update(is_read=True)
+    if unread_direct is not None:
+        unread_direct.update(is_read=True)
 
     return updated
 
@@ -193,34 +231,30 @@ def message_unread_counts(user):
 
 def unread_summary(user):
     """Счётчики шапки: чаты, группы и каналы не смешиваются."""
+    from django.db.models import Count, Q, Sum
     from users.models import Notification
 
-    direct = groups = channels = 0
-    keys = set()
-    individual = 0
-    rows = Notification.objects.filter(
-        user=user, is_read=False,
-    ).values_list('conversation_key', 'notification_type', 'unread_count')
-    for key, notification_type, count in rows:
-        if key:
-            keys.add(key)
-        else:
-            individual += 1
-        if notification_type != 'message' or not key:
-            continue
-        amount = count or 0
-        if key.startswith('direct:'):
-            direct += amount
-        elif key.startswith('group:'):
-            groups += amount
-        elif key.startswith('channel:'):
-            channels += amount
+    unread = Notification.objects.filter(user=user, is_read=False)
+    sums = unread.filter(notification_type='message').aggregate(
+        direct=Sum('unread_count', filter=Q(conversation_key__startswith='direct:')),
+        groups=Sum('unread_count', filter=Q(conversation_key__startswith='group:')),
+        channels=Sum('unread_count', filter=Q(conversation_key__startswith='channel:')),
+    )
+    keyed = (
+        unread.exclude(conversation_key='')
+        .values('conversation_key')
+        .distinct()
+        .count()
+    )
+    individual = unread.filter(conversation_key='').aggregate(
+        total=Count('id'),
+    )['total'] or 0
 
     return {
-        'unread_messages_count': direct,
-        'unread_groups_count': groups,
-        'unread_channels_count': channels,
-        'unread_notifications_count': len(keys) + individual,
+        'unread_messages_count': sums['direct'] or 0,
+        'unread_groups_count': sums['groups'] or 0,
+        'unread_channels_count': sums['channels'] or 0,
+        'unread_notifications_count': keyed + individual,
     }
 
 

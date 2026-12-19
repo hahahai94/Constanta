@@ -20,7 +20,7 @@ from chat.realtime import (
     broadcast_message_deleted,
 )
 from chat.utils import (
-    create_notification, normalize_conversation_name, normalize_description,
+    create_notifications, normalize_conversation_name, normalize_description,
     parse_mentions,
 )
 from chat.utils.cursors import (
@@ -256,19 +256,21 @@ def send_message(request):
                                 if receiver is not None
                                 else reverse('group_chat', args=[msg.group_id])
                             )
-                            recipients = User.objects.filter(
-                                id__in=mentioned_ids).exclude(pk=request.user.pk)
-                            for mentioned_user in recipients:
-                                create_notification(
-                                    user=mentioned_user,
-                                    notification_type='mention',
-                                    title='Упоминание',
-                                    message=f'{request.user.username} упомянул вас: {content[:50]}',
-                                    url=mention_url,
-                                    related_message=msg,
-                                    conversation_key=conversation_key_for_message(
-                                        msg, mentioned_user),
-                                )
+                            recipients = list(
+                                User.objects.filter(
+                                    id__in=mentioned_ids,
+                                ).exclude(pk=request.user.pk)
+                            )
+                            create_notifications(
+                                recipients,
+                                'mention',
+                                'Упоминание',
+                                f'{request.user.username} упомянул вас: {content[:50]}',
+                                url=mention_url,
+                                related_message=msg,
+                                conversation_key=lambda mentioned_user: conversation_key_for_message(
+                                    msg, mentioned_user),
+                            )
                 except Exception:
                     logger.exception('Failed to process mentions for message %s', msg.id)
 
@@ -745,19 +747,21 @@ def api_channel_post(request, channel_id):
                         if mentioned_ids:
                             msg.mentions = json.dumps(mentioned_ids)
                             msg.save(update_fields=['mentions'])
-                            recipients = User.objects.filter(
-                                id__in=mentioned_ids).exclude(pk=request.user.pk)
-                            for mentioned_user in recipients:
-                                create_notification(
-                                    user=mentioned_user,
-                                    notification_type='mention',
-                                    title='Упоминание в канале',
-                                    message=f'{request.user.username} упомянул вас в канале: {content[:50]}',
-                                    url=f'/channel/{channel_id}/',
-                                    related_message=msg,
-                                    conversation_key=conversation_key_for_message(
-                                        msg, mentioned_user),
-                                )
+                            recipients = list(
+                                User.objects.filter(
+                                    id__in=mentioned_ids,
+                                ).exclude(pk=request.user.pk)
+                            )
+                            create_notifications(
+                                recipients,
+                                'mention',
+                                'Упоминание в канале',
+                                f'{request.user.username} упомянул вас в канале: {content[:50]}',
+                                url=f'/channel/{channel_id}/',
+                                related_message=msg,
+                                conversation_key=lambda mentioned_user: conversation_key_for_message(
+                                    msg, mentioned_user),
+                            )
                 except Exception:
                     logger.exception('Failed to process mentions for channel post')
 
@@ -842,6 +846,8 @@ def api_poll(request):
             user, group.id, membership=group_membership, owner_id=group.owner_id)
         messages_qs = Message.objects.filter(
             group=group, is_deleted=False
+        ).select_related(
+            'sender', 'receiver', 'reply_to', 'reply_to__sender',
         ).order_by('created_at', 'id')
         template_name = 'parts/group_message_list.html'
         conversation_key = f'group:{group.id}'
@@ -857,6 +863,8 @@ def api_poll(request):
             return JsonResponse({'status': 'error', 'message': 'Нет доступа'}, status=403)
         messages_qs = Message.objects.filter(
             channel=channel, is_deleted=False
+        ).select_related(
+            'sender', 'receiver', 'reply_to', 'reply_to__sender',
         ).order_by('created_at', 'id')
         template_name = 'parts/channel_post_list.html'
         conversation_key = f'channel:{channel.id}'

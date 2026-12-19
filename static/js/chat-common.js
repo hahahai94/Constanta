@@ -96,7 +96,83 @@
         } else {
             container.appendChild(fragment);
         }
+        if (window.trimMessageWindow) window.trimMessageWindow(container);
         return true;
+    };
+
+    window.MESSAGE_DOM_LIMIT = 90;
+
+    window.trimMessageWindow = function(container) {
+        if (!container) return;
+        const limit = window.MESSAGE_DOM_LIMIT || 90;
+        let nodes = Array.from(container.querySelectorAll('[data-message-id]'));
+        if (nodes.length <= limit) return;
+
+        const replyField = document.getElementById('reply-to-id');
+        const protectedId = replyField && replyField.value
+            ? String(replyField.value) : '';
+        // Лента чата прокручивается сама. Канал прокручивает страницу:
+        // иначе «низ» контейнера совпадает с экраном и выкидываются свежие посты.
+        const scrolls = container.scrollHeight > container.clientHeight + 2;
+        const view = scrolls
+            ? container.getBoundingClientRect()
+            : { top: 0, bottom: window.innerHeight || document.documentElement.clientHeight };
+        const nearBottom = scrolls
+            ? container.scrollHeight - container.scrollTop - container.clientHeight < 120
+            : (window.scrollY + (window.innerHeight || 0))
+                >= (document.documentElement.scrollHeight - 120);
+        const keep = new Set();
+        nodes.forEach(function(node) {
+            if (protectedId && String(node.dataset.messageId) === protectedId) {
+                keep.add(node);
+                return;
+            }
+            if (node.querySelector('.message-flash')) {
+                keep.add(node);
+                return;
+            }
+            const box = node.getBoundingClientRect();
+            if (box.bottom >= view.top - 240 && box.top <= view.bottom + 240
+                    && box.height > 0) {
+                keep.add(node);
+            }
+        });
+
+        const order = nearBottom ? nodes.slice() : nodes.slice().reverse();
+        let extra = nodes.length - limit;
+        order.forEach(function(node) {
+            if (extra <= 0 || keep.has(node)) return;
+            node.remove();
+            extra -= 1;
+        });
+
+        nodes = Array.from(container.querySelectorAll('[data-message-id]'));
+        while (nodes.length > limit) {
+            const candidate = nearBottom ? nodes[0] : nodes[nodes.length - 1];
+            if (!candidate || (protectedId && String(candidate.dataset.messageId) === protectedId)) {
+                const other = nearBottom ? nodes[nodes.length - 1] : nodes[0];
+                if (!other || other === candidate) break;
+                other.remove();
+            } else {
+                candidate.remove();
+            }
+            nodes = Array.from(container.querySelectorAll('[data-message-id]'));
+        }
+
+        if (!nearBottom && !container.querySelector('[data-show-latest]')) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.dataset.showLatest = '1';
+            button.className = 'btn btn-sm btn-outline-secondary rounded-pill my-2';
+            button.textContent = 'К последним сообщениям';
+            button.addEventListener('click', function() {
+                const url = new URL(window.location.href);
+                url.searchParams.delete('before');
+                url.searchParams.delete('page');
+                window.location.assign(url.pathname + url.search);
+            });
+            container.appendChild(button);
+        }
     };
 
     window.advanceCursor = function(state, cursor) {

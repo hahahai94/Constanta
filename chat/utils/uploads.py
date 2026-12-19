@@ -12,6 +12,7 @@
 
 import os
 import re
+import threading
 import uuid
 from io import BytesIO
 from pathlib import Path
@@ -86,11 +87,21 @@ _AUDIO_MAGIC = {
 }
 
 
+HEADER_BYTES = 64
+
+
 def read_all(uploaded_file):
     """Читает файл целиком и возвращает указатель в начало."""
     data = uploaded_file.read()
     uploaded_file.seek(0)
     return data
+
+
+def read_header(uploaded_file, size=HEADER_BYTES):
+    """Читает только начало файла: для типа не-картинки весь файл не нужен."""
+    data = uploaded_file.read(size)
+    uploaded_file.seek(0)
+    return data or b''
 
 
 def _has_audio_or_video_signature(data):
@@ -201,18 +212,19 @@ def normalize_upload(uploaded_file, *, max_bytes=None, max_pixels=MAX_IMAGE_PIXE
     if uploaded_file.size > limit:
         raise ValidationError('Файл слишком большой')
 
-    data = read_all(uploaded_file)
     declared = getattr(uploaded_file, 'content_type', '') or ''
-    attachment_type = detect_attachment_type(data, declared)
+    header = read_header(uploaded_file)
+    attachment_type = detect_attachment_type(header, declared)
 
     if attachment_type == 'image':
+        data = read_all(uploaded_file)
         image_format, _, _ = validate_image_bytes(data, max_pixels)
         if image_format not in IMAGE_EXTENSIONS:
             raise ValidationError('Неподдерживаемый формат изображения')
         return 'image', IMAGE_EXTENSIONS[image_format]
 
     if attachment_type == 'voice':
-        extension = audio_extension_from_magic(data, declared)
+        extension = audio_extension_from_magic(header, declared)
         if extension == FALLBACK_EXTENSION:
             return 'file', safe_document_extension(uploaded_file.name)
         return 'voice', extension
@@ -282,6 +294,17 @@ def channel_avatar_upload_to(instance, filename):
 
 PREVIEW_MAX_EDGE = 480
 _PREVIEW_KEY = re.compile(r'[^0-9A-Za-z_-]')
+_PREVIEW_LOCKS = {}
+_PREVIEW_LOCKS_GUARD = threading.Lock()
+
+
+def _preview_lock(key):
+    with _PREVIEW_LOCKS_GUARD:
+        lock = _PREVIEW_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _PREVIEW_LOCKS[key] = lock
+        return lock
 
 
 def _jpeg_is_readable(path):
@@ -304,26 +327,30 @@ def image_preview_path(source_path, cache_key):
     key = _PREVIEW_KEY.sub('', str(cache_key))[:80] or 'preview'
     dest_dir = Path(settings.MEDIA_ROOT) / 'previews'
     dest = dest_dir / f'{key}.jpg'
-    if dest.is_file():
-        if _jpeg_is_readable(dest):
-            return dest
-        dest.unlink(missing_ok=True)
+    with _preview_lock(key):
+        if dest.is_file():
+            if _jpeg_is_readable(dest):
+                return dest
+            dest.unlink(missing_ok=True)
 
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    temporary = dest_dir / f'{key}.{uuid.uuid4().hex}.jpg.part'
-    try:
-        with Image.open(source_path) as image:
-            image = ImageOps.exif_transpose(image)
-            if image.mode != 'RGB':
-                image = image.convert('RGB')
-            image.thumbnail((PREVIEW_MAX_EDGE, PREVIEW_MAX_EDGE), Image.Resampling.LANCZOS)
-            image.save(temporary, 'JPEG', quality=75, optimize=True)
-        os.replace(temporary, dest)
-    except Exception as exc:
-        temporary.unlink(missing_ok=True)
-        dest.unlink(missing_ok=True)
-        raise OSError('preview failed') from exc
-    if not _jpeg_is_readable(dest):
-        dest.unlink(missing_ok=True)
-        raise OSError('preview failed')
-    return dest
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        temporary = dest_dir / f'{key}.{uuid.uuid4().hex}.jpg.part'
+        try:
+            with Image.open(source_path) as image:
+                width, height = image.size
+                if width * height > MAX_IMAGE_PIXELS:
+                    raise ValueError('preview too large')
+                image = ImageOps.exif_transpose(image)
+                if image.mode != 'RGB':
+                    image = image.convert('RGB')
+                image.thumbnail((PREVIEW_MAX_EDGE, PREVIEW_MAX_EDGE), Image.Resampling.LANCZOS)
+                image.save(temporary, 'JPEG', quality=75, optimize=True)
+            os.replace(temporary, dest)
+        except Exception as exc:
+            temporary.unlink(missing_ok=True)
+            dest.unlink(missing_ok=True)
+            raise OSError('preview failed') from exc
+        if not _jpeg_is_readable(dest):
+            dest.unlink(missing_ok=True)
+            raise OSError('preview failed')
+        return dest

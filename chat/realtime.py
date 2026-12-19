@@ -68,9 +68,13 @@ def render_message_html(message, user):
         )
 
         template_name = 'parts/group_message_list.html'
-        membership = GroupMember.objects.filter(
-            group_id=message.group_id, user=user).first()
-        group = Group.objects.filter(id=message.group_id).only('owner_id').first()
+        membership = getattr(message, '_viewer_membership', None)
+        if membership is None:
+            membership = GroupMember.objects.filter(
+                group_id=message.group_id, user=user).first()
+        group = message.group if message.group_id else None
+        if group is None:
+            group = Group.objects.filter(id=message.group_id).only('owner_id').first()
         perms = group_permissions_for_user(
             user, message.group_id, membership=membership,
             owner_id=group.owner_id if group else None,

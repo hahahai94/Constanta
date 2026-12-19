@@ -89,7 +89,10 @@ def load_direct_after(user, peer, after_dt=None, after_id=None, limit=30):
             )
         elif after_dt is not None:
             queryset = queryset.filter(created_at__gt=after_dt)
-        return list(queryset.order_by('created_at', 'id')[:limit])
+        return list(
+            queryset.select_related(*MESSAGE_RELATED_FIELDS)
+            .order_by('created_at', 'id')[:limit]
+        )
 
     pool = side(user, peer) + side(peer, user)
     pool.sort(key=_message_rank)

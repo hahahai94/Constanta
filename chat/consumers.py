@@ -60,6 +60,8 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
     typing_enabled = False
     typing_min_interval = 1.0
     last_typing_at = 0.0
+    read_mark_interval = 3.0
+    last_read_mark_at = 0.0
 
     async def connect(self):
         if await self._drop_if_revoked():
@@ -72,6 +74,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
 
         self.group_name = self.get_group_name(user)
         self.last_typing_at = 0.0
+        self.last_read_mark_at = 0.0
         try:
             await self.channel_layer.group_add(self.group_name, self.channel_name)
         except Exception:
@@ -208,7 +211,14 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         user = self.scope.get('user')
         if not _user_is_allowed(user):
             return None
-        if not message_belongs_to_user(message, user):
+        if message.group_id is not None:
+            membership = GroupMember.objects.filter(
+                group_id=message.group_id, user_id=user.id,
+            ).first()
+            if membership is None:
+                return None
+            message._viewer_membership = membership
+        elif not message_belongs_to_user(message, user):
             return None
         return message
 
@@ -233,7 +243,10 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         payload = await database_sync_to_async(build_message_event)(
             message, self.scope['user'],
         )
-        await database_sync_to_async(self._mark_conversation_read)()
+        now = time.monotonic()
+        if now - self.last_read_mark_at >= self.read_mark_interval:
+            await database_sync_to_async(self._mark_conversation_read)()
+            self.last_read_mark_at = now
         await self.send_json(payload)
 
     async def chat_message_deleted(self, event):

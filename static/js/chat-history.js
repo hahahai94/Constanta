@@ -33,6 +33,7 @@
                 container.insertBefore(node, anchor);
             });
             container.scrollTop += container.scrollHeight - previousHeight;
+            if (window.trimMessageWindow) window.trimMessageWindow(container);
 
             button.dataset.url = data.earlier_url || '';
             button.disabled = false;

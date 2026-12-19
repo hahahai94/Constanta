@@ -75,7 +75,7 @@ def notification_list(request):
     if show_all:
         notifications = list(queryset[:NOTIFICATION_SCAN_LIMIT])
     else:
-        notifications = list(queryset.filter(is_read=False))
+        notifications = list(queryset.filter(is_read=False)[:NOTIFICATION_SCAN_LIMIT])
     grouped = _notification_groups(notifications)
     page = Paginator(grouped, NOTIFICATIONS_PER_PAGE).get_page(
         request.GET.get('page', 1))
