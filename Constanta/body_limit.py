@@ -134,10 +134,12 @@ class LimitedBodyASGI:
 
         async def replay():
             nonlocal delivered
-            if delivered:
-                return {'type': 'http.request', 'body': b'', 'more_body': False}
-            delivered = True
-            return {'type': 'http.request', 'body': body, 'more_body': False}
+            if not delivered:
+                delivered = True
+                return {'type': 'http.request', 'body': body, 'more_body': False}
+            # Тело уже отдано: дальше ждём настоящее следующее событие,
+            # обычно http.disconnect. Повторный http.request ломает Django.
+            return await receive()
 
         await self.app(scope, replay, send)
 

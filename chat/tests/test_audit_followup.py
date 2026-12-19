@@ -1,5 +1,6 @@
 """Узкие проверки поломок, которые аудит оставил после прошлого прохода."""
 
+import asyncio
 from datetime import timedelta
 from pathlib import Path
 from unittest import mock
@@ -267,6 +268,55 @@ class BodyLimitCloseTests(TestCase):
         self.assertEqual(reads['n'], 0)
         self.assertEqual(sent[0]['status'], 400)
         self.assertIn('Файл слишком большой', sent[1]['body'].decode())
+
+    def test_get_after_wrapper_returns_response_instead_of_hanging(self):
+        seen = {}
+
+        async def inner(scope, receive, send):
+            first = await receive()
+            seen['first'] = first['type']
+            followup = await asyncio.wait_for(receive(), timeout=1)
+            seen['followup'] = followup['type']
+            await send({
+                'type': 'http.response.start',
+                'status': 200,
+                'headers': [(b'content-type', b'text/plain')],
+            })
+            await send({
+                'type': 'http.response.body',
+                'body': b'ok',
+                'more_body': False,
+            })
+
+        app = LimitedBodyASGI(inner)
+
+        async def scenario():
+            pending = [
+                {'type': 'http.request', 'body': b'', 'more_body': False},
+                {'type': 'http.disconnect'},
+            ]
+
+            async def receive():
+                if pending:
+                    return pending.pop(0)
+                await asyncio.Future()
+
+            sent = []
+
+            async def send(message):
+                sent.append(message)
+
+            await asyncio.wait_for(
+                app({'type': 'http', 'method': 'GET', 'headers': []}, receive, send),
+                timeout=2,
+            )
+            return sent
+
+        sent = async_to_sync(scenario)()
+        self.assertEqual(seen['first'], 'http.request')
+        self.assertEqual(seen['followup'], 'http.disconnect')
+        self.assertEqual(sent[0]['status'], 200)
+        self.assertEqual(sent[1]['body'], b'ok')
 
 
 class PreviewFallbackTests(TestCase):
