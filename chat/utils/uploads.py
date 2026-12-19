@@ -340,6 +340,17 @@ def image_preview_path(source_path, cache_key):
                 width, height = image.size
                 if width * height > MAX_IMAGE_PIXELS:
                     raise ValueError('preview too large')
+                # JPEG умеет отдать уменьшенный растр ещё на декодировании.
+                # draft() нужно вызвать до load/exif, иначе в память попадёт
+                # полный оригинал.
+                try:
+                    image.draft(
+                        'RGB',
+                        (PREVIEW_MAX_EDGE * 2, PREVIEW_MAX_EDGE * 2),
+                    )
+                except Exception:
+                    pass
+                image.load()
                 image = ImageOps.exif_transpose(image)
                 if image.mode != 'RGB':
                     image = image.convert('RGB')

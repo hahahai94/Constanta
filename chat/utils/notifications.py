@@ -127,6 +127,7 @@ def _claim_message_notification(
             message=text,
             url=url,
             related_message=message,
+            unread_slot='open',
             updated_at=now,
         )
 
@@ -141,12 +142,13 @@ def _claim_message_notification(
                     title=title,
                     message=text,
                     url=url,
-                    related_message=message,
-                    conversation_key=key,
-                    unread_count=1,
-                    created_at=now,
-                    updated_at=now,
-                )
+            related_message=message,
+            conversation_key=key,
+            unread_count=1,
+            unread_slot='open',
+            created_at=now,
+            updated_at=now,
+        )
             return
         except IntegrityError:
             continue
@@ -154,7 +156,15 @@ def _claim_message_notification(
 
 
 def notify_message_recipients(message, recipient_ids):
-    """Создаёт/обновляет по одной непрочитанной записи на чат."""
+    """Создаёт/обновляет по одной непрочитанной записи на чат.
+
+    Сначала одним UPDATE поднимает уже открытые строки, затем одной пачкой
+    вставляет недостающие. Цикл запросов на каждого подписчика канала больше
+    не нужен: иначе публикация ждала всех получателей по одному.
+    """
+    from django.db import IntegrityError
+    from users.models import Notification
+
     recipient_ids = {
         int(recipient_id)
         for recipient_id in recipient_ids
@@ -166,10 +176,52 @@ def notify_message_recipients(message, recipient_ids):
     now = timezone.now()
     key, title, url = _message_payload(message)
     text = _notification_text(message)
-    for recipient_id in recipient_ids:
-        _claim_message_notification(
-            recipient_id, key, title, url, text, message, now,
+    unread = Notification.objects.filter(
+        user_id__in=recipient_ids,
+        notification_type='message',
+        is_read=False,
+        conversation_key=key,
+    )
+    existing_ids = set(unread.values_list('user_id', flat=True))
+    if existing_ids:
+        unread.filter(user_id__in=existing_ids).update(
+            unread_count=F('unread_count') + 1,
+            title=title,
+            message=text,
+            url=url,
+            related_message=message,
+            unread_slot='open',
+            updated_at=now,
         )
+
+    missing = recipient_ids - existing_ids
+    if not missing:
+        return
+
+    rows = [
+        Notification(
+            user_id=recipient_id,
+            notification_type='message',
+            title=title,
+            message=text,
+            url=url,
+            related_message=message,
+            conversation_key=key,
+            unread_count=1,
+            unread_slot='open',
+            created_at=now,
+            updated_at=now,
+        )
+        for recipient_id in missing
+    ]
+    try:
+        with transaction.atomic():
+            Notification.objects.bulk_create(rows, batch_size=500)
+    except IntegrityError:
+        for recipient_id in missing:
+            _claim_message_notification(
+                recipient_id, key, title, url, text, message, now,
+            )
 
 
 def mark_conversation_read(user, conversation_key):
@@ -203,7 +255,7 @@ def mark_conversation_read(user, conversation_key):
     if not unread_notes.exists() and (unread_direct is None or not unread_direct.exists()):
         return 0
 
-    updated = unread_notes.update(is_read=True)
+    updated = unread_notes.update(is_read=True, unread_slot=None)
     if unread_direct is not None:
         unread_direct.update(is_read=True)
 
@@ -312,7 +364,7 @@ def adjust_notifications_after_message_delete(message):
     )
     Notification.objects.filter(
         pk__in=affected_ids, unread_count=0,
-    ).update(is_read=True)
+    ).update(is_read=True, unread_slot=None)
 
     preview = Notification.objects.filter(
         pk__in=affected_ids, related_message_id=message.id,
@@ -325,4 +377,5 @@ def adjust_notifications_after_message_delete(message):
             updated_at=now,
         )
     else:
-        preview.update(is_read=True, unread_count=0, updated_at=now)
+        preview.update(
+            is_read=True, unread_count=0, unread_slot=None, updated_at=now)

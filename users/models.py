@@ -172,6 +172,10 @@ class Notification(models.Model):
     conversation_key = models.CharField(
         max_length=80, blank=True, default='', db_index=True)
     unread_count = models.PositiveIntegerField(default=1)
+    # 'open' только у непрочитанного сообщения с ключом чата. NULL в UNIQUE
+    # на SQLite и MySQL не сталкивается, поэтому ограничение живёт без
+    # частичного индекса, которого MySQL не создаёт.
+    unread_slot = models.CharField(max_length=8, null=True, blank=True, default=None)
 
     related_message = models.ForeignKey('chat.Message', related_name='notifications', on_delete=models.CASCADE, null=True,
                                         blank=True)
@@ -186,14 +190,27 @@ class Notification(models.Model):
         ]
         constraints = [
             models.UniqueConstraint(
-                fields=['user', 'conversation_key'],
-                condition=models.Q(
-                    notification_type='message',
-                    is_read=False,
-                ) & ~models.Q(conversation_key=''),
-                name='uniq_unread_message_notification',
+                fields=['user', 'conversation_key', 'unread_slot'],
+                name='uniq_unread_slot_notification',
             ),
         ]
+
+    def sync_unread_slot(self):
+        if (
+            self.notification_type == 'message'
+            and not self.is_read
+            and self.conversation_key
+        ):
+            self.unread_slot = 'open'
+        else:
+            self.unread_slot = None
+
+    def save(self, *args, **kwargs):
+        self.sync_unread_slot()
+        update_fields = kwargs.get('update_fields')
+        if update_fields is not None:
+            kwargs['update_fields'] = set(update_fields) | {'unread_slot'}
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.user.username} - {self.notification_type}"

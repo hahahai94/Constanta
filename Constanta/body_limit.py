@@ -69,6 +69,12 @@ class UploadLimitMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
+        raw_length = request.META.get('CONTENT_LENGTH')
+        declared = _content_length(
+            str(raw_length).encode('ascii', 'ignore') if raw_length else None
+        )
+        if declared is not None and declared > max_request_body():
+            return too_large_response(request)
         return self.get_response(request)
 
     def process_exception(self, request, exception):
@@ -95,7 +101,8 @@ class LimitedBodyASGI:
         }
         declared = _content_length(headers.get(b'content-length'))
         if declared is not None and declared > limit:
-            await _drain(receive)
+            # Тело гигантского ролика не дочитываем: ответ уже можно отдать,
+            # а соединение закроется, не складывая файл на диск.
             await _send_too_large(send)
             return
 
@@ -110,7 +117,8 @@ class LimitedBodyASGI:
             total += len(chunk)
             if total > limit:
                 too_big = True
-            elif chunk:
+                break
+            if chunk:
                 chunks.append(chunk)
             if not message.get('more_body', False):
                 break
@@ -143,13 +151,6 @@ def _content_length(raw):
         return None
 
 
-async def _drain(receive):
-    while True:
-        message = await receive()
-        if message.get('type') == 'http.disconnect' or not message.get('more_body', False):
-            return
-
-
 async def _send_too_large(send):
     payload = json.dumps(
         {'status': 'error', 'message': TOO_LARGE_MESSAGE},
@@ -161,6 +162,7 @@ async def _send_too_large(send):
         'headers': [
             (b'content-type', b'application/json; charset=utf-8'),
             (b'content-length', str(len(payload)).encode('ascii')),
+            (b'connection', b'close'),
         ],
     })
     await send({

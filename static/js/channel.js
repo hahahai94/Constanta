@@ -66,8 +66,20 @@ function appendRealtimePost(payload) {
 }
 
 const POLL_PAGE = 30;
-const CATCHUP_PAGES = 5;
+const CATCHUP_PAGES = 20;
+const CATCHUP_PAUSE_MS = 200;
+const CATCHUP_RETRY_MS = 2000;
 let catchupBudget = 0;
+let catchupRetryTimer = null;
+let catchupPauseTimer = null;
+
+function scheduleCatchup(delay) {
+    if (catchupRetryTimer) return;
+    catchupRetryTimer = setTimeout(function() {
+        catchupRetryTimer = null;
+        if (!document.hidden) doPoll(true);
+    }, delay);
+}
 
 function requestPoll(force) {
     return new Promise(function(resolve) {
@@ -88,24 +100,41 @@ function requestPoll(force) {
         isPolling = true;
         const url = '/api/poll/?' + (pollState.cursor ? 'after=' + encodeURIComponent(pollState.cursor) + '&' : '') + 'channel_id=' + pollState.channelId;
         fetch(url, { headers: {'X-Requested-With': 'XMLHttpRequest'} })
-            .then(r => r.ok ? r.json() : null)
+            .then(r => {
+                if (r.status === 429) return { rateLimited: true };
+                return r.ok ? r.json() : null;
+            })
             .then(data => {
+                if (data && data.rateLimited) {
+                    scheduleCatchup(CATCHUP_RETRY_MS);
+                    return data;
+                }
                 if (data && data.count > 0) {
                     if (postsContainer) {
                         const empty = postsContainer.querySelector('p.text-muted');
                         if (empty) empty.remove();
                     }
-                    if (window.appendUniqueMessages) {
-                        window.appendUniqueMessages(
-                            postsContainer, data.html, 'afterbegin');
-                    } else {
-                        postsContainer.insertAdjacentHTML('afterbegin', data.html);
+                    let html = data.html;
+                    if (window.filterHtmlAfterCursor) {
+                        html = window.filterHtmlAfterCursor(html, pollState.cursor);
+                    }
+                    if (html) {
+                        if (window.appendUniqueMessages) {
+                            window.appendUniqueMessages(
+                                postsContainer, html, 'afterbegin');
+                        } else if (postsContainer) {
+                            postsContainer.insertAdjacentHTML('afterbegin', html);
+                        }
                     }
                     window.advanceCursor(pollState, data.cursor);
                 }
-                if (data && data.count === POLL_PAGE && catchupBudget > 0) {
-                    catchupBudget -= 1;
-                    pendingForcedPoll = true;
+                if (data && data.count === POLL_PAGE) {
+                    if (catchupBudget > 0) catchupBudget -= 1;
+                    if (catchupBudget > 0) {
+                        pendingForcedPoll = true;
+                    } else {
+                        scheduleCatchup(CATCHUP_RETRY_MS);
+                    }
                 } else if (!pendingForcedPoll) {
                     catchupBudget = 0;
                 }
@@ -116,7 +145,11 @@ function requestPoll(force) {
                 isPolling = false;
                 if (pendingForcedPoll && !document.hidden) {
                     pendingForcedPoll = false;
-                    requestPoll(true).then(() => resolve(data));
+                    if (catchupPauseTimer) clearTimeout(catchupPauseTimer);
+                    catchupPauseTimer = setTimeout(function() {
+                        catchupPauseTimer = null;
+                        requestPoll(true).then(() => resolve(data));
+                    }, CATCHUP_PAUSE_MS);
                     return;
                 }
                 resolve(data);
@@ -149,47 +182,85 @@ if (channelId) {
 
 document.querySelectorAll('[data-channel-post-form]').forEach(form => {
     let sending = false;
+    let pendingClientKey = '';
     form.addEventListener('submit', function(e) {
         e.preventDefault();
         if (sending) return;
         sending = true;
-        const formData = new FormData(this);
-        const seen = new Set();
-        if (postsContainer) {
-            postsContainer.querySelectorAll('[data-message-id]').forEach(function(node) {
-                seen.add(node.dataset.messageId);
-            });
-        }
-        fetch(this.action, { method: 'POST', body: formData, headers: { 'X-CSRFToken': formData.get('csrfmiddlewaretoken') } })
-            .then(r => r.json())
-            .then(data => {
-                if (data.status === 'ok') {
-                    this.querySelector('textarea').value = '';
-                    const fileInput = this.querySelector('[type="file"]');
-                    if (fileInput) fileInput.value = '';
-                    doPoll(true);
-                } else {
-                    alert(data.message);
-                }
-            })
-            .catch(() => {
-                return doPoll(true).then(() => {
-                    let appeared = false;
-                    if (postsContainer) {
-                        postsContainer.querySelectorAll('[data-message-id]').forEach(function(node) {
-                            if (!seen.has(node.dataset.messageId)) appeared = true;
-                        });
-                    }
-                    if (appeared) {
-                        form.querySelector('textarea').value = '';
-                        const fileInput = form.querySelector('[type="file"]');
-                        if (fileInput) fileInput.value = '';
-                        return;
-                    }
-                    alert('Ошибка соединения');
+        let handedOff = false;
+        try {
+            const textarea = this.querySelector('textarea');
+            const fileInput = this.querySelector('[type="file"]');
+            const textContent = textarea ? textarea.value.trim() : '';
+            const hasFile = fileInput && fileInput.files.length > 0;
+            if (!textContent && !hasFile) {
+                return;
+            }
+            const formData = new FormData(this);
+            if (!pendingClientKey) {
+                pendingClientKey = window.newClientRequestKey
+                    ? window.newClientRequestKey()
+                    : String(Date.now());
+            }
+            formData.set('client_key', pendingClientKey);
+            const seen = new Set();
+            if (postsContainer) {
+                postsContainer.querySelectorAll('[data-message-id]').forEach(function(node) {
+                    seen.add(node.dataset.messageId);
                 });
-            })
-            .finally(() => { sending = false; });
+            }
+            const action = this.action;
+            function clearComposer() {
+                pendingClientKey = '';
+                if (textarea) textarea.value = '';
+                if (fileInput) fileInput.value = '';
+            }
+            function postOnce() {
+                return fetch(action, {
+                    method: 'POST',
+                    body: formData,
+                    headers: { 'X-CSRFToken': formData.get('csrfmiddlewaretoken') }
+                }).then(r => r.json());
+            }
+            handedOff = true;
+            postOnce()
+                .then(data => {
+                    if (data.status === 'ok') {
+                        clearComposer();
+                        doPoll(true);
+                    } else {
+                        pendingClientKey = '';
+                        alert(data.message);
+                    }
+                })
+                .catch(() => {
+                    return postOnce().then(data => {
+                        if (data.status === 'ok') {
+                            clearComposer();
+                            doPoll(true);
+                            return;
+                        }
+                        throw new Error('retry-failed');
+                    }).catch(() => {
+                        return doPoll(true).then(() => {
+                            let appeared = false;
+                            if (postsContainer) {
+                                postsContainer.querySelectorAll('[data-message-id]').forEach(function(node) {
+                                    if (!seen.has(node.dataset.messageId)) appeared = true;
+                                });
+                            }
+                            if (appeared) {
+                                clearComposer();
+                                return;
+                            }
+                            alert('Ошибка соединения');
+                        });
+                    });
+                })
+                .finally(() => { sending = false; });
+        } finally {
+            if (!handedOff) sending = false;
+        }
     });
 });
 })();

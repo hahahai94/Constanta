@@ -94,7 +94,7 @@ def mark_all_read(request):
 
     Notification.objects.filter(
         user=request.user, is_read=False).update(
-            is_read=True, updated_at=timezone.now())
+            is_read=True, unread_slot=None, updated_at=timezone.now())
     Message.objects.filter(
         receiver=request.user, is_read=False, is_deleted=False).update(
             is_read=True)

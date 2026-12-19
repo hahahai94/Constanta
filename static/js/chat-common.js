@@ -175,6 +175,39 @@
         }
     };
 
+    // Опрос без курсора может вернуть хвост чата. Если курсор уже есть,
+    // в конец ленты попадают только сообщения новее него — старая история
+    // туда не дописывается.
+    window.filterHtmlAfterCursor = function(html, cursor) {
+        if (!html) return '';
+        if (!cursor) return html;
+        const template = document.createElement('template');
+        template.innerHTML = String(html).trim();
+        const kept = [];
+        Array.from(template.content.children).forEach(function(node) {
+            const raw = node.dataset ? node.dataset.cursor : '';
+            if (!raw) {
+                kept.push(node.outerHTML);
+                return;
+            }
+            const nodeCursor = raw.indexOf('|') === -1 && node.dataset.messageId
+                ? raw + '|' + node.dataset.messageId
+                : raw;
+            const comparison = window.compareCursor(nodeCursor, cursor);
+            if (isNaN(comparison) || comparison > 0) {
+                kept.push(node.outerHTML);
+            }
+        });
+        return kept.join('');
+    };
+
+    window.newClientRequestKey = function() {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+            return window.crypto.randomUUID();
+        }
+        return 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+    };
+
     window.advanceCursor = function(state, cursor) {
         if (!state || !cursor) return;
         // Сравниваем моменты времени и UUID, а не строки: шаблон отдаёт курсор

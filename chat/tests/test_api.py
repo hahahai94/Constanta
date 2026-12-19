@@ -613,8 +613,13 @@ class PollAPITests(TestCase):
         ChannelMember.objects.create(channel=channel, user=self.a, role='owner')
         self._create_posts(channel, 5)
 
+        from datetime import timedelta
+        posts = list(
+            Message.objects.filter(channel=channel).order_by('created_at', 'id'))
+        start = (posts[0].created_at - timedelta(seconds=1)).isoformat()
         first = json.loads(
-            self.client.get('/api/poll/', {'channel_id': channel.id}).content)
+            self.client.get(
+                '/api/poll/', {'after': start, 'channel_id': channel.id}).content)
         self.assertEqual(first['count'], 3)
 
         second = json.loads(self.client.get(

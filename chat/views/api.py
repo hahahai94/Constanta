@@ -10,11 +10,14 @@ from django.core.exceptions import ValidationError
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.contrib.auth import get_user_model
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
-from chat.models import Group, Message, GroupMember, Channel, ChannelMember
+from chat.models import (
+    Group, Message, GroupMember, Channel, ChannelMember, MessageClientRequest,
+)
 from chat.realtime import (
     broadcast_message_created,
     broadcast_message_deleted,
@@ -83,6 +86,51 @@ def _created_message_response(request, msg, template_name, receiver):
 # догоняется следующими опросами, а не одним тяжёлым ответом.
 POLL_MAX_MESSAGES = 30
 
+CLIENT_KEY_RE = re.compile(r'^[A-Za-z0-9._:-]{8,64}$')
+CLIENT_KEY_TTL_HOURS = 24
+CLIENT_KEY_MAX_PER_USER = 200
+
+
+def _parse_client_key(raw):
+    key = (raw or '').strip()
+    if not key:
+        return ''
+    if not CLIENT_KEY_RE.match(key):
+        return None
+    return key
+
+
+def _replay_client_message(user, client_key):
+    if not client_key:
+        return None
+    row = (
+        MessageClientRequest.objects
+        .select_related('message', 'message__sender', 'message__receiver',
+                        'message__reply_to', 'message__reply_to__sender')
+        .filter(user=user, client_key=client_key)
+        .first()
+    )
+    if row is None or row.message.is_deleted:
+        return None
+    return row.message
+
+
+def _remember_client_message(user, client_key, message):
+    if not client_key:
+        return
+    MessageClientRequest.objects.create(
+        user=user, client_key=client_key, message=message,
+    )
+    cutoff = timezone.now() - timezone.timedelta(hours=CLIENT_KEY_TTL_HOURS)
+    MessageClientRequest.objects.filter(created_at__lt=cutoff).delete()
+    extra_ids = list(
+        MessageClientRequest.objects.filter(user=user)
+        .order_by('-created_at')
+        .values_list('id', flat=True)[CLIENT_KEY_MAX_PER_USER:]
+    )
+    if extra_ids:
+        MessageClientRequest.objects.filter(id__in=extra_ids).delete()
+
 # Логика определения типа переехала в chat/utils/uploads.py; алиас сохранён,
 # потому что на него опираются тесты.
 _detect_attachment_type = detect_attachment_type
@@ -144,6 +192,19 @@ def send_message(request):
     content = request.POST.get('content', '').strip()
     attachment = request.FILES.get('attachment')
     reply_to_id = request.POST.get('reply_to_id')
+    client_key = _parse_client_key(request.POST.get('client_key'))
+    if client_key is None:
+        return JsonResponse({'status': 'error', 'message': 'Неверный ключ запроса'}, status=400)
+
+    replayed = _replay_client_message(request.user, client_key)
+    if replayed is not None:
+        template_name = (
+            'parts/group_message_list.html' if replayed.group_id
+            else 'parts/message_list.html'
+        )
+        return _created_message_response(
+            request, replayed, template_name, replayed.receiver,
+        )
 
     if not user_id and not group_id:
         return JsonResponse({'status': 'error', 'message': 'Нет получателя'}, status=400)
@@ -283,6 +344,8 @@ def send_message(request):
                         'user_id', flat=True),
                 )
 
+            _remember_client_message(request.user, client_key, msg)
+
             transaction.on_commit(
                 lambda message=msg: broadcast_message_created(message))
 
@@ -290,6 +353,14 @@ def send_message(request):
 
     except Http404:
         raise
+    except IntegrityError:
+        replayed = _replay_client_message(request.user, client_key)
+        if replayed is not None:
+            return _created_message_response(
+                request, replayed, template_name, replayed.receiver,
+            )
+        logger.exception('Failed to create message')
+        return JsonResponse({'status': 'error', 'message': 'Ошибка сервера'}, status=500)
     except Exception:
         logger.exception('Failed to create message')
         return JsonResponse({'status': 'error', 'message': 'Ошибка сервера'}, status=500)
@@ -684,6 +755,10 @@ def download_attachment(request, message_id):
             return response
         except (OSError, ValueError):
             logger.exception('Не удалось собрать превью %s', msg.id)
+            return JsonResponse(
+                {'status': 'error', 'message': 'Превью недоступно'},
+                status=404,
+            )
 
     try:
         response = FileResponse(
@@ -723,6 +798,16 @@ def api_channel_post(request, channel_id):
         return JsonResponse({'status': 'error', 'message': 'Нет прав на публикацию'}, status=403)
     content = request.POST.get('content', '').strip()
     attachment = request.FILES.get('attachment')
+    client_key = _parse_client_key(request.POST.get('client_key'))
+    if client_key is None:
+        return JsonResponse({'status': 'error', 'message': 'Неверный ключ запроса'}, status=400)
+    replayed = _replay_client_message(request.user, client_key)
+    if replayed is not None:
+        return JsonResponse({
+            'status': 'ok',
+            'message_id': str(replayed.id),
+            'cursor': _format_poll_cursor(replayed),
+        })
     if not content and not attachment:
         return JsonResponse({'status': 'error', 'message': 'Пустой пост'}, status=400)
     if len(content) > settings.MAX_MESSAGE_LENGTH:
@@ -770,6 +855,7 @@ def api_channel_post(request, channel_id):
                 ChannelMember.objects.filter(channel_id=channel.id).values_list(
                     'user_id', flat=True),
             )
+            _remember_client_message(request.user, client_key, msg)
             transaction.on_commit(
                 lambda message=msg: broadcast_message_created(message))
         return JsonResponse({
@@ -777,6 +863,16 @@ def api_channel_post(request, channel_id):
             'message_id': str(msg.id),
             'cursor': _format_poll_cursor(msg),
         })
+    except IntegrityError:
+        replayed = _replay_client_message(request.user, client_key)
+        if replayed is not None:
+            return JsonResponse({
+                'status': 'ok',
+                'message_id': str(replayed.id),
+                'cursor': _format_poll_cursor(replayed),
+            })
+        logger.exception('Failed to create channel post')
+        return JsonResponse({'status': 'error', 'message': 'Ошибка сервера'}, status=500)
     except Exception:
         logger.exception('Failed to create channel post')
         return JsonResponse({'status': 'error', 'message': 'Ошибка сервера'}, status=500)
@@ -882,10 +978,16 @@ def api_poll(request):
             else:
                 messages_qs = messages_qs.filter(created_at__gt=after_dt)
 
-        # Все выборки упорядочены по (created_at, id), поэтому ограничение
-        # отдаёт самые старые из новых, а курсор указывает на последнее отданное
-        # сообщение — клиент продолжит с него и ничего не потеряет.
-        messages = list(messages_qs[:POLL_MAX_MESSAGES])
+        # С курсором ограничение отдаёт самые старые из новых, и клиент
+        # продолжит с последнего. Без курсора нельзя выдавать начало истории
+        # как новые сообщения: пустой чат получит хвост, а не старые 30.
+        if after_dt is None:
+            newest = list(
+                messages_qs.order_by('-created_at', '-id')[:POLL_MAX_MESSAGES]
+            )
+            messages = list(reversed(newest))
+        else:
+            messages = list(messages_qs[:POLL_MAX_MESSAGES])
         if group_id:
             messages = annotate_message_deletions(
                 messages, user, group, actor_membership=group_membership,
