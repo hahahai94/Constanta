@@ -18,16 +18,24 @@
     let polling = false;
     const shownIds = new Set();
 
-    function updateBadge(el, count) {
-        if (!el) return;
+    function updateBadge(el, count, key) {
         const num = Number(count) || 0;
-        if (num > 0) {
-            el.textContent = num > 99 ? '99+' : String(num);
-            el.classList.remove('d-none');
-        } else {
-            el.textContent = '';
-            el.classList.add('d-none');
+        const targets = [];
+        if (el) targets.push(el);
+        if (key) {
+            document.querySelectorAll('[data-badge="' + key + '"]').forEach(function (node) {
+                targets.push(node);
+            });
         }
+        targets.forEach(function (target) {
+            if (num > 0) {
+                target.textContent = num > 99 ? '99+' : String(num);
+                target.classList.remove('d-none');
+            } else {
+                target.textContent = '';
+                target.classList.add('d-none');
+            }
+        });
     }
 
     function escapeHtml(str) {
@@ -125,10 +133,10 @@
             .then(function (data) {
                 if (!data) return;
                 if (data.cursor) since = data.cursor;
-                updateBadge(notifBadge, data.unread_notifications_count);
-                updateBadge(chatBadge, data.unread_messages_count);
-                updateBadge(groupBadge, data.unread_groups_count);
-                updateBadge(channelBadge, data.unread_channels_count);
+                updateBadge(notifBadge, data.unread_notifications_count, 'notification');
+                updateBadge(chatBadge, data.unread_messages_count, 'chat');
+                updateBadge(groupBadge, data.unread_groups_count, 'group');
+                updateBadge(channelBadge, data.unread_channels_count, 'channel');
 
                 const events = Array.isArray(data.events) ? data.events : [];
                 let hasChatChanges = false;

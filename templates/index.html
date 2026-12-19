@@ -4,8 +4,10 @@
 
 {% block title %}Чаты — Constanta{% endblock %}
 
+{% block body_class %}{% if not active_user %}no-active-chat{% endif %}{% endblock %}
+
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261216-2">
+<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261219-3">
 {% endblock %}
 
 {% block content %}
@@ -36,8 +38,9 @@
         {% if active_user %}
         <!-- Шапка чата -->
         <div class="chat-header">
-            <button type="button" class="mobile-menu-btn me-1" id="mobile-menu-btn"
-                    aria-label="Список чатов" aria-controls="chat-sidebar" aria-expanded="false"><i class="fa-solid fa-bars"></i></button>
+            <a href="{% url 'main' %}" class="mobile-back-btn" aria-label="К списку чатов">
+                <i class="fa-solid fa-arrow-left"></i>
+            </a>
             <img src="{{ active_user.get_avatar_url }}" class="chat-header-avatar" alt="">
             <div class="min-width-0">
                 <h6 class="text-truncate">{{ active_user.get_display_name|default:active_user.username }}</h6>
@@ -73,6 +76,11 @@
 
         <!-- Поле ввода (всегда внизу) -->
         <div class="chat-composer">
+            <button type="button" class="jump-to-bottom" id="jump-to-bottom"
+                    aria-label="К последним сообщениям">
+                <span class="jump-to-bottom-count" id="jump-to-bottom-count"></span>
+                <i class="fa-solid fa-arrow-down"></i>
+            </button>
             <div id="file-tag-container"></div>
 
             <form id="chat-form" method="POST" action="{% url 'api_send' %}" enctype="multipart/form-data" class="composer-form">
@@ -83,8 +91,9 @@
                 <button type="button" class="composer-btn"
                         id="emoji-btn" title="Эмодзи" aria-label="Эмодзи"><i class="fa-regular fa-face-smile"></i></button>
 
-                <input type="text" name="content" id="message-input" class="composer-input"
-                       placeholder="Написать сообщение..." autocomplete="off">
+                <textarea name="content" id="message-input" class="composer-input"
+                          rows="1" placeholder="Сообщение…"
+                          autocomplete="off" enterkeyhint="send"></textarea>
 
                 <label for="file-upload" class="composer-btn" title="Прикрепить файл" aria-label="Прикрепить файл">
                     <i class="fa-solid fa-paperclip"></i>
@@ -125,7 +134,7 @@
 {% block scripts %}
 {% if active_user %}
 <script src="{% static 'js/chat-history.js' %}?v=20261219-1"></script>
-<script src="{% static 'js/chat-messages.js' %}?v=20261219-2"></script>
+<script src="{% static 'js/chat-messages.js' %}?v=20261219-5"></script>
 <script src="{% static 'js/chat-private.js' %}?v=20261217-1"></script>
 {% endif %}
 {% endblock %}

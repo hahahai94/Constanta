@@ -75,8 +75,9 @@
     --radius-xl: 28px;
     --radius-pill: 999px;
 
-    --navbar-height: 64px;
+    --navbar-height: calc(64px + env(safe-area-inset-top, 0px));
     --sidebar-width: 336px;
+    --tabbar-height: 56px;
     --transition: 180ms cubic-bezier(0.2, 0.7, 0.3, 1);
 }
 
@@ -186,7 +187,11 @@
 /* ===== База ===== */
 *, *::before, *::after { box-sizing: border-box; }
 
-html { -webkit-text-size-adjust: 100%; }
+html {
+    -webkit-text-size-adjust: 100%;
+    /* На тач-экранах подсветка тапа должна быть мягкой, а не системной. */
+    -webkit-tap-highlight-color: rgba(84, 89, 242, 0.14);
+}
 
 body {
     font-family: var(--font-sans);
@@ -260,6 +265,8 @@ hr { border-color: var(--border); opacity: 1; }
     top: 0;
     z-index: 1030;
     padding: 0;
+    /* В standalone-режиме на iPhone шапка должна заходить под статус-бар. */
+    padding-top: env(safe-area-inset-top, 0px);
     background: var(--nav-bg);
     -webkit-backdrop-filter: saturate(170%) blur(16px);
     backdrop-filter: saturate(170%) blur(16px);
@@ -270,7 +277,8 @@ hr { border-color: var(--border); opacity: 1; }
 [data-theme="dark"] .app-navbar { box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset; }
 
 .app-navbar-inner {
-    min-height: var(--navbar-height);
+    /* Высота самой шапки без safe-area: отступ сверху уже в .app-navbar. */
+    min-height: 64px;
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -1507,8 +1515,10 @@ a:hover .user-name { color: var(--text); }
 /* ===== Чат: каркас ===== */
 .chat-wrapper {
     display: flex;
-    /* dvh, а не vh: на мобильных адресная строка меняет высоту. */
-    height: calc(100dvh - var(--navbar-height));
+    /* dvh, а не vh: на мобильных адресная строка меняет высоту.
+       --app-height приходит из visualViewport и учитывает экранную
+       клавиатуру, которую 100dvh на iOS не уменьшает. */
+    height: calc(var(--app-height, 100dvh) - var(--navbar-height));
     overflow: hidden;
     background: var(--bg);
 }
@@ -1975,7 +1985,35 @@ a:hover .user-name { color: var(--text); }
     border-top: 1px solid var(--border);
 }
 
-.composer-form { display: flex; align-items: center; gap: 8px; }
+.composer-form { display: flex; align-items: flex-end; gap: 8px; }
+
+/* Кнопка «N новых ↓»: показывается над полем ввода, когда пользователь
+   пролистал историю вверх и пришли новые сообщения. */
+.jump-to-bottom {
+    position: absolute;
+    right: 18px;
+    bottom: calc(100% + 10px);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 6px 14px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--accent);
+    font-size: 13px;
+    font-weight: 700;
+    box-shadow: var(--shadow-md);
+    cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(8px);
+    transition: opacity 0.18s ease, transform 0.18s ease;
+    z-index: 3;
+}
+.jump-to-bottom.show { opacity: 1; pointer-events: auto; transform: translateY(0); }
+.jump-to-bottom-count:empty { display: none; }
 
 /* «Печатает…» в шапке чата: заменяет онлайн/число участников. */
 .chat-header-sub.typing small { font-weight: 600; }
@@ -2016,6 +2054,17 @@ a:hover .user-name { color: var(--text); }
     font-size: 14.5px;
     outline: none;
     transition: border-color var(--transition), box-shadow var(--transition), background-color var(--transition);
+}
+
+textarea.composer-input {
+    height: auto;
+    min-height: 46px;
+    max-height: 140px;
+    padding: 12px 20px;
+    border-radius: 23px;
+    line-height: 1.38;
+    overflow-y: hidden;
+    resize: none;
 }
 
 .composer-input::placeholder { color: var(--text-faint); opacity: 1; }
@@ -2158,19 +2207,40 @@ a:hover .user-name { color: var(--text); }
 
 .mobile-menu-btn:hover { background: var(--accent-soft); color: var(--accent); }
 
+/* Возврат из полноэкранного чата к списку. На десктопе не нужен:
+   там список чатов всегда рядом. */
+.mobile-back-btn {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 16px;
+    text-decoration: none;
+    transition: background-color var(--transition), color var(--transition);
+}
+
+.mobile-back-btn:hover { background: var(--accent-soft); color: var(--accent); }
+
 @media (max-width: 768px) {
     .sidebar {
         position: fixed;
         left: 0;
         /* под шапкой, иначе панель перекрывает навигацию */
         top: var(--navbar-height);
-        height: calc(100dvh - var(--navbar-height));
+        height: calc(var(--app-height, 100dvh) - var(--navbar-height));
         width: 100%;
         max-width: var(--sidebar-width);
         z-index: 1000;
         transform: translateX(-100%);
         transition: transform 0.25s ease;
         box-shadow: var(--shadow-lg);
+        padding-bottom: env(safe-area-inset-bottom, 0px);
     }
     .sidebar.show { transform: translateX(0); }
 
@@ -2190,13 +2260,49 @@ a:hover .user-name { color: var(--text); }
 
     .mobile-menu-btn { display: inline-flex; }
 
-    .messages-area { padding: 16px 12px 8px; }
+    .messages-area {
+        padding: 16px 12px 8px;
+        padding-left: max(12px, env(safe-area-inset-left, 0px));
+        padding-right: max(12px, env(safe-area-inset-right, 0px));
+        overscroll-behavior: contain;
+    }
     .message-bubble { max-width: 86%; }
     .chat-header { padding: 10px 14px; }
-    .chat-composer { padding: 10px 10px 12px; }
-    .composer-input { padding: 0 16px; height: 44px; }
-    .composer-btn { width: 40px; height: 40px; flex-basis: 40px; }
+    .chat-composer {
+        padding: 10px 10px 12px;
+        padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+        padding-left: max(10px, env(safe-area-inset-left, 0px));
+        padding-right: max(10px, env(safe-area-inset-right, 0px));
+    }
+    .composer-input { padding: 0 16px; height: 44px; font-size: 16px; }
+    textarea.composer-input {
+        height: auto;
+        min-height: 44px;
+        max-height: 120px;
+        padding: 11px 14px;
+        border-radius: 22px;
+    }
+    .composer-form { gap: 4px; }
+    .composer-btn { width: 44px; height: 44px; flex-basis: 44px; border-radius: 14px; }
     .composer-send { width: 44px; height: 44px; flex-basis: 44px; }
+
+    /* Удобные для пальца кнопки действий в сообщении. */
+    .reply-btn,
+    .delete-btn { width: 36px; height: 36px; font-size: 13px; border-radius: 10px; }
+    .message-footer { min-height: 36px; }
+    .jump-to-bottom {
+        right: 12px;
+        min-height: 40px;
+        padding: 8px 16px;
+        font-size: 13.5px;
+    }
+
+    /* iOS Safari зумит страницу, если поле ввода меньше 16px. */
+    .form-control,
+    .form-control-modern,
+    .form-control-lg,
+    .form-select,
+    .search-bar .input-group .form-control { font-size: 16px; }
 
     /* Кнопки сообщения видны только по наведению, а на тач-устройствах
        наведения нет — показываем их постоянно. */
@@ -2206,6 +2312,207 @@ a:hover .user-name { color: var(--text); }
 
 @media (min-width: 769px) {
     .sidebar-overlay { display: none; }
+}
+
+/* ===== Мобильный каркас: нижние табы =====
+   Разметка — templates/parts/mobile_nav.html. На десктопе табов нет:
+   там работает обычная шапка. */
+.mobile-tabbar { display: none; }
+
+@media (max-width: 767.98px) {
+    /* Верхняя шапка на телефоне уступает место нижним табам. */
+    .app-navbar { display: none; }
+
+    body { padding-top: env(safe-area-inset-top, 0px); }
+    .page-content { min-height: 0; }
+    /* !important нужен из-за Bootstrap-класса p-0 на .page-content. */
+    body.has-mobile-tabs .page-content {
+        padding-bottom: calc(var(--tabbar-height) + env(safe-area-inset-bottom, 0px) + 12px) !important;
+    }
+
+    .mobile-back-btn { display: inline-flex; }
+
+    /* Чат занимает всю высоту: шапки сверху больше нет. */
+    .chat-wrapper {
+        height: calc(var(--app-height, 100dvh) - env(safe-area-inset-top, 0px));
+    }
+    .sidebar,
+    .dialog-panel { height: calc(var(--app-height, 100dvh) - env(safe-area-inset-top, 0px)); }
+    .sidebar,
+    .sidebar-overlay,
+    .dialog-panel { top: env(safe-area-inset-top, 0px); }
+
+    .auth-page,
+    .ban-page { min-height: var(--app-height, 100dvh); }
+
+    /* В групповом чате панель «О диалоге» дублирует список участников,
+       поэтому на телефоне остаётся только он. */
+    #group-chat .dialog-panel-btn { display: none; }
+
+    /* Список чатов — самостоятельный экран, а не выдвижная панель. */
+    body.no-active-chat .sidebar {
+        position: static;
+        width: 100%;
+        min-width: 0;
+        max-width: none;
+        height: auto;
+        transform: none;
+        box-shadow: none;
+        border-right: 0;
+        padding-bottom: 0;
+    }
+    body.no-active-chat .chat-main { display: none; }
+    body.no-active-chat .sidebar-overlay { display: none !important; }
+    body.no-active-chat .page-content { padding-bottom: 0; }
+    body.no-active-chat .chat-wrapper {
+        height: calc(var(--app-height, 100dvh)
+            - env(safe-area-inset-top, 0px)
+            - var(--tabbar-height)
+            - env(safe-area-inset-bottom, 0px));
+    }
+
+    /* Уведомления не должны накрывать поле ввода и табы. */
+    #notification-toasts {
+        left: 12px;
+        right: 12px;
+        bottom: calc(70px + env(safe-area-inset-bottom, 0px)) !important;
+    }
+
+    .mobile-tabbar {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 1020;
+        display: flex;
+        background: var(--surface);
+        border-top: 1px solid var(--border);
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+        padding-left: env(safe-area-inset-left, 0px);
+        padding-right: env(safe-area-inset-right, 0px);
+        box-shadow: 0 -6px 24px rgba(16, 24, 40, 0.08);
+    }
+
+    .mobile-tab {
+        flex: 1 1 0;
+        min-width: 0;
+        min-height: var(--tabbar-height);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        padding: 6px 2px;
+        border: 0;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 11px;
+        font-weight: 600;
+        line-height: 1.1;
+        text-decoration: none;
+        transition: color var(--transition), background-color var(--transition);
+    }
+
+    .mobile-tab:hover,
+    .mobile-tab:focus-visible { color: var(--text); background: var(--surface-2); }
+    .mobile-tab.active { color: var(--accent); }
+
+    .mobile-tab-icon { position: relative; font-size: 18px; line-height: 1; }
+
+    .mobile-tab-badge {
+        position: absolute;
+        top: -7px;
+        left: 50%;
+        transform: translateX(4px);
+        min-width: 17px;
+        padding: 1px 4px;
+        border-radius: 999px;
+        background: #ef4444;
+        color: #fff;
+        font-size: 10px;
+        font-weight: 700;
+        line-height: 15px;
+        text-align: center;
+        box-shadow: 0 0 0 2px var(--surface);
+    }
+
+    .mobile-tab-label {
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    /* Шторка «Ещё» */
+    .mobile-more {
+        border-radius: 22px 22px 0 0;
+        background: var(--surface);
+        color: var(--text);
+    }
+    .mobile-more .offcanvas-header { padding: 16px 18px 8px; }
+    .mobile-more .offcanvas-title { font-size: 18px; font-weight: 800; }
+    .mobile-more .offcanvas-body {
+        padding: 8px 14px calc(18px + env(safe-area-inset-bottom, 0px));
+    }
+    .mobile-more-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+    }
+    .mobile-more-form { margin: 0; }
+    .mobile-more-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        min-height: 52px;
+        padding: 10px 12px;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        background: var(--surface-2);
+        color: var(--text);
+        font-size: 14px;
+        font-weight: 600;
+        text-align: left;
+        text-decoration: none;
+    }
+    .mobile-more-item:hover {
+        border-color: var(--border-strong);
+        background: var(--surface-3);
+        color: var(--text);
+    }
+    .mobile-more-icon {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 32px;
+        height: 32px;
+        flex: 0 0 32px;
+        border-radius: 10px;
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-size: 14px;
+    }
+    .mobile-more-badge {
+        position: absolute;
+        top: -5px;
+        right: -5px;
+        min-width: 16px;
+        padding: 0 4px;
+        border-radius: 999px;
+        background: #ef4444;
+        color: #fff;
+        font-size: 10px;
+        font-weight: 700;
+        line-height: 15px;
+        text-align: center;
+    }
+    .mobile-more-danger { color: var(--danger-text); }
+    .mobile-more-danger .mobile-more-icon {
+        background: rgba(var(--danger-rgb), 0.12);
+        color: var(--danger-text);
+    }
 }
 
 @media (max-width: 1099px) {
@@ -2224,12 +2531,13 @@ a:hover .user-name { color: var(--text); }
         position: fixed;
         right: 0;
         top: var(--navbar-height);
-        height: calc(100dvh - var(--navbar-height));
+        height: calc(var(--app-height, 100dvh) - var(--navbar-height));
         z-index: 1000;
         transform: translateX(100%);
         transition: transform 0.25s ease;
         box-shadow: var(--shadow-lg);
         display: flex;
+        padding-bottom: env(safe-area-inset-bottom, 0px);
     }
     .dialog-panel.show { transform: translateX(0); }
     .chat-wrapper.dialog-panel-collapsed .dialog-panel { display: flex; }

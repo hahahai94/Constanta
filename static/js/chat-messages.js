@@ -79,6 +79,8 @@
         const replyAuthor = document.getElementById('reply-author');
         const replyText = document.getElementById('reply-text');
         const replyPanel = document.getElementById('reply-panel');
+        const jumpBtn = document.getElementById('jump-to-bottom');
+        const jumpCount = document.getElementById('jump-to-bottom-count');
         const headerStatus = document.getElementById('chat-header-status');
         const defaultHeaderHtml = headerStatus ? headerStatus.innerHTML : '';
         const headerStatusHasDot = !!(
@@ -109,6 +111,9 @@
                     text.substring(messageInput.selectionEnd);
                 messageInput.focus();
                 messageInput.selectionStart = messageInput.selectionEnd = start + emoji.length;
+                if (typeof window.autoGrowMessageInput === 'function') {
+                    window.autoGrowMessageInput();
+                }
                 emojiPicker.classList.remove('active');
             });
 
@@ -219,9 +224,61 @@
             });
         }
 
+        // ===== ПРОКРУТКА: «N новых ↓» =====
+        // Если пользователь читает историю выше, новые сообщения не дёргают
+        // экран вниз, а копятся в плавающей кнопке над полем ввода.
+        let awayCount = 0;
+
+        function isAtBottom() {
+            if (!container) return true;
+            return container.scrollHeight - container.scrollTop -
+                container.clientHeight <= 60;
+        }
+
+        function updateJumpButton() {
+            if (!jumpBtn) return;
+            if (awayCount > 0) {
+                if (jumpCount) {
+                    jumpCount.textContent = awayCount > 99 ? '99+' : String(awayCount);
+                }
+                jumpBtn.classList.add('show');
+            } else {
+                jumpBtn.classList.remove('show');
+            }
+        }
+
         window.scrollToBottom = function() {
-            if (container) container.scrollTop = container.scrollHeight;
+            if (!container) return;
+            awayCount = 0;
+            container.scrollTop = container.scrollHeight;
+            updateJumpButton();
         };
+
+        function insertMessagesCounting(html) {
+            if (!container || !html) return 0;
+            const before = container.querySelectorAll('[data-message-id]').length;
+            if (window.appendUniqueMessages) {
+                window.appendUniqueMessages(container, html);
+            } else {
+                container.insertAdjacentHTML('beforeend', html);
+            }
+            const after = container.querySelectorAll('[data-message-id]').length;
+            return Math.max(0, after - before);
+        }
+
+        if (container) {
+            container.addEventListener('scroll', function() {
+                if (awayCount > 0 && isAtBottom()) {
+                    awayCount = 0;
+                    updateJumpButton();
+                }
+            }, { passive: true });
+        }
+        if (jumpBtn) {
+            jumpBtn.addEventListener('click', function() {
+                window.scrollToBottom();
+            });
+        }
 
         // ===== СТАТУС «ПЕЧАТАЕТ» В ШАПКЕ =====
         // Как в Telegram: пока собеседник печатает, строка статуса под именем
@@ -320,6 +377,38 @@
             return sent;
         }
 
+        // ===== ПОЛЕ ВВОДА: автовысота и Enter =====
+        function autoGrowInput() {
+            if (!messageInput || messageInput.tagName !== 'TEXTAREA') return;
+            const maxHeight = 140;
+            messageInput.style.height = 'auto';
+            messageInput.style.height = Math.min(messageInput.scrollHeight, maxHeight) + 'px';
+            messageInput.style.overflowY = messageInput.scrollHeight > maxHeight
+                ? 'auto'
+                : 'hidden';
+        }
+        window.autoGrowMessageInput = autoGrowInput;
+
+        if (messageInput) {
+            messageInput.addEventListener('input', autoGrowInput);
+            if (messageInput.tagName === 'TEXTAREA' && chatForm) {
+                // Enter отправляет, Shift+Enter переносит строку.
+                messageInput.addEventListener('keydown', function(e) {
+                    if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+                    e.preventDefault();
+                    if (typeof chatForm.requestSubmit === 'function') {
+                        chatForm.requestSubmit();
+                    } else {
+                        chatForm.dispatchEvent(new Event('submit', {
+                            cancelable: true,
+                            bubbles: true
+                        }));
+                    }
+                });
+            }
+            autoGrowInput();
+        }
+
         if (messageInput && config.typingEnabled !== false) {
             messageInput.addEventListener('input', function() {
                 const hasText = messageInput.value.trim().length > 0;
@@ -367,7 +456,7 @@
                         if (messageInput) {
                             messageInput.placeholder = 'Введите текст или прикрепите файл';
                             setTimeout(function() {
-                                messageInput.placeholder = 'Написать сообщение...';
+                                messageInput.placeholder = 'Сообщение…';
                             }, 2000);
                         }
                         return;
@@ -405,6 +494,7 @@
                     function clearComposer() {
                         pendingClientKey = '';
                         if (messageInput) messageInput.value = '';
+                        autoGrowInput();
                         if (fileUpload) fileUpload.value = '';
                         if (fileTagContainer) fileTagContainer.innerHTML = '';
                         window.cancelReply();
@@ -527,21 +617,26 @@
                         ? container.scrollHeight - container.scrollTop <=
                             container.clientHeight + 50
                         : false;
-                    let inserted = false;
+                    let added = 0;
                     if (container && payload.html) {
                         removeEmptyState();
-                        inserted = window.appendUniqueMessages
-                            ? window.appendUniqueMessages(container, payload.html)
-                            : (container.insertAdjacentHTML('beforeend', payload.html), true);
+                        added = insertMessagesCounting(payload.html);
                     }
                     if (window.advanceCursor && payload.cursor) {
                         window.advanceCursor(pollState, payload.cursor);
                     }
-                    if (inserted && wasAtBottom) window.scrollToBottom();
+                    if (added > 0) {
+                        if (wasAtBottom) {
+                            window.scrollToBottom();
+                        } else {
+                            awayCount += added;
+                            updateJumpButton();
+                        }
+                    }
                     if (typeof config.onServerData === 'function') {
                         config.onServerData({
                             ...payload,
-                            count: inserted ? 1 : 0
+                            count: added
                         });
                     }
                 } else if (payload.type === 'message.deleted') {

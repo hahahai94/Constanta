@@ -5,7 +5,7 @@
 {% block title %}{{ group.name }} — Constanta{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261216-2">
+<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=20261219-3">
 {% endblock %}
 
 {% block content %}
@@ -106,13 +106,16 @@
 
     <div class="chat-main">
         <div class="chat-header">
-            <button type="button" class="mobile-menu-btn me-1" id="mobile-menu-btn"
-                    aria-label="О группе" aria-controls="chat-sidebar" aria-expanded="false"><i class="fa-solid fa-bars"></i></button>
+            <a href="{% url 'groups' %}" class="mobile-back-btn" aria-label="К списку групп">
+                <i class="fa-solid fa-arrow-left"></i>
+            </a>
             <img src="{{ group.get_avatar_url }}" class="chat-header-avatar" alt="">
             <div class="min-width-0">
                 <h6 class="text-truncate">{{ group.name }}</h6>
                 <div class="chat-header-sub" id="chat-header-status">{{ members|length|ru_plural:"участник,участника,участников" }} • Групповой чат</div>
             </div>
+            <button type="button" class="mobile-menu-btn ms-auto" id="mobile-menu-btn"
+                    aria-label="Участники группы" aria-controls="chat-sidebar" aria-expanded="false"><i class="fa-solid fa-users"></i></button>
             <button type="button" class="dialog-panel-btn ms-auto" id="dialog-panel-btn"
                     aria-controls="dialog-panel" aria-expanded="true" title="Свойства диалога">
                 <i class="fa-solid fa-circle-info"></i>
@@ -141,6 +144,11 @@
         </div>
 
         <div class="chat-composer">
+            <button type="button" class="jump-to-bottom" id="jump-to-bottom"
+                    aria-label="К последним сообщениям">
+                <span class="jump-to-bottom-count" id="jump-to-bottom-count"></span>
+                <i class="fa-solid fa-arrow-down"></i>
+            </button>
             <div id="file-tag-container"></div>
 
             <form id="chat-form" method="POST" action="{% url 'api_send' %}" class="composer-form" enctype="multipart/form-data">
@@ -151,8 +159,9 @@
                 <button type="button" class="composer-btn"
                         id="emoji-btn" title="Эмодзи" aria-label="Эмодзи"><i class="fa-regular fa-face-smile"></i></button>
 
-                <input type="text" name="content" id="message-input" class="composer-input"
-                       placeholder="Написать сообщение..." autocomplete="off">
+                <textarea name="content" id="message-input" class="composer-input"
+                          rows="1" placeholder="Сообщение…"
+                          autocomplete="off" enterkeyhint="send"></textarea>
 
                 <label for="file-upload" class="composer-btn"
                        title="Прикрепить файл" aria-label="Прикрепить файл">
@@ -284,6 +293,6 @@
 
 {% block scripts %}
 <script src="{% static 'js/chat-history.js' %}?v=20261219-1"></script>
-<script src="{% static 'js/chat-messages.js' %}?v=20261219-2"></script>
+<script src="{% static 'js/chat-messages.js' %}?v=20261219-5"></script>
 <script src="{% static 'js/chat-group.js' %}?v=20261217-3"></script>
 {% endblock %}

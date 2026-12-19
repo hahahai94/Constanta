@@ -185,11 +185,10 @@ class BoundedHistoryTests(TestCase):
 
 
 class MobileLayoutTests(TestCase):
-    """Мобильная вёрстка: панель уезжает в выдвижной ящик.
+    """Мобильная вёрстка: список чатов и чат — отдельные экраны.
 
-    В `style.css` правила для неё были написаны с самого начала, но шаблоны
-    использовали свои классы и жёсткую ширину, поэтому на телефоне чатом было
-    пользоваться нельзя.
+    В открытом чате вместо бургера списка стоит кнопка «назад»: сам список
+    на телефоне — самостоятельный экран, а не выдвижной ящик.
     """
 
     def setUp(self):
@@ -197,12 +196,24 @@ class MobileLayoutTests(TestCase):
         self.peer = User.objects.create_user(username='mobile_peer', password='456')
         self.client.login(username='mobile_user', password='123')
 
-    def test_private_chat_has_drawer_markup(self):
+    def test_private_chat_has_back_link(self):
         response = self.client.get(reverse('main'), {'user_id': self.peer.id})
         self.assertContains(response, 'class="sidebar"')
         self.assertContains(response, 'id="sidebar-overlay"')
-        self.assertContains(response, 'id="mobile-menu-btn"')
+        self.assertContains(response, 'class="mobile-back-btn"')
+        self.assertNotContains(response, 'id="mobile-menu-btn"')
         self.assertContains(response, 'class="chat-wrapper"')
+
+    def test_chat_list_is_its_own_screen(self):
+        response = self.client.get(reverse('main'))
+        self.assertContains(response, 'no-active-chat')
+        self.assertContains(response, 'class="mobile-tabbar"')
+        self.assertContains(response, 'has-mobile-tabs')
+
+    def test_open_chat_has_no_bottom_tabs(self):
+        response = self.client.get(reverse('main'), {'user_id': self.peer.id})
+        self.assertNotContains(response, 'class="mobile-tabbar"')
+        self.assertNotContains(response, 'has-mobile-tabs')
 
     def test_group_chat_has_drawer_markup(self):
         group = Group.objects.create(name='MobileGroup', owner=self.user)
@@ -212,6 +223,7 @@ class MobileLayoutTests(TestCase):
         self.assertContains(response, 'class="sidebar"')
         self.assertContains(response, 'id="sidebar-overlay"')
         self.assertContains(response, 'id="mobile-menu-btn"')
+        self.assertContains(response, 'class="mobile-back-btn"')
         self.assertContains(response, 'class="chat-wrapper"')
 
     def test_no_hardcoded_sidebar_width(self):
@@ -225,6 +237,25 @@ class MobileLayoutTests(TestCase):
         self.assertIn('@media (max-width: 768px)', css)
         self.assertIn('.sidebar.show', css)
         self.assertIn('.sidebar-overlay.show', css)
+
+    def test_mobile_tabbar_sections_and_more_sheet(self):
+        response = self.client.get(reverse('main'))
+        for name in ('groups', 'channel_list', 'users_catalog', 'task_lists',
+                     'notifications', 'profile'):
+            with self.subTest(name=name):
+                self.assertContains(response, f'href="{reverse(name)}"')
+        self.assertContains(response, 'data-bs-target="#mobile-more"')
+        self.assertContains(response, 'data-theme-toggle')
+        for badge in ('chat', 'group', 'channel', 'notification'):
+            with self.subTest(badge=badge):
+                self.assertContains(response, f'data-badge="{badge}"')
+
+    def test_chat_composer_has_textarea_and_jump_button(self):
+        response = self.client.get(reverse('main'), {'user_id': self.peer.id})
+        self.assertContains(response, '<textarea name="content" id="message-input"')
+        self.assertContains(response, 'enterkeyhint="send"')
+        self.assertContains(response, 'id="jump-to-bottom"')
+
 
 
 class ImageViewerTests(TestCase):

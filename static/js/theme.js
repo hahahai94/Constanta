@@ -26,12 +26,18 @@
     }
 
     function syncToggle(theme) {
-        var toggle = document.getElementById('theme-toggle');
-        if (!toggle) return;
         var next = theme === 'dark' ? 'светлую' : 'тёмную';
-        toggle.setAttribute('aria-label', 'Включить ' + next + ' тему');
-        toggle.setAttribute('aria-pressed', theme === 'dark' ? 'true' : 'false');
-        toggle.setAttribute('title', 'Включить ' + next + ' тему');
+        var toggles = document.querySelectorAll('#theme-toggle, [data-theme-toggle]');
+        toggles.forEach(function (toggle) {
+            toggle.setAttribute('aria-label', 'Включить ' + next + ' тему');
+            toggle.setAttribute('aria-pressed', theme === 'dark' ? 'true' : 'false');
+            if (toggle.id === 'theme-toggle') {
+                toggle.setAttribute('title', 'Включить ' + next + ' тему');
+            }
+        });
+        document.querySelectorAll('[data-theme-label]').forEach(function (label) {
+            label.textContent = theme === 'dark' ? 'Светлая тема' : 'Тёмная тема';
+        });
     }
 
     function apply(theme, persist) {
@@ -57,13 +63,12 @@
     document.addEventListener('DOMContentLoaded', function () {
         syncToggle(root.getAttribute('data-theme') || 'light');
 
-        var toggle = document.getElementById('theme-toggle');
-        if (toggle) {
+        document.querySelectorAll('#theme-toggle, [data-theme-toggle]').forEach(function (toggle) {
             toggle.addEventListener('click', function () {
                 var current = root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
                 apply(current === 'dark' ? 'light' : 'dark', true);
             });
-        }
+        });
     });
 
     // Если пользователь не делал ручной выбор — следим за системной темой.

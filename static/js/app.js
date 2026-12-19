@@ -194,4 +194,60 @@
     document.addEventListener('keydown', function(event) {
         if (event.key === 'Escape') closeImageViewer();
     });
+
+    // ===== Мобильный viewport и экранная клавиатура =====
+    // 100dvh на iOS не уменьшается при открытой клавиатуре: layout viewport
+    // остаётся прежним, и composer уезжает под клавиатуру. visualViewport
+    // знает реальную видимую высоту — отдаём её в CSS как --app-height.
+    (function() {
+        var vv = window.visualViewport;
+        var root = document.documentElement;
+        var mobile = window.matchMedia('(max-width: 768px)');
+        var lastHeight = 0;
+        var scheduled = false;
+
+        function sync() {
+            if (!vv || !mobile.matches) {
+                if (lastHeight !== -1) {
+                    root.style.removeProperty('--app-height');
+                    lastHeight = -1;
+                }
+                return;
+            }
+            var height = Math.round(vv.height);
+            if (height <= 0 || height === lastHeight) return;
+            lastHeight = height;
+            root.style.setProperty('--app-height', height + 'px');
+        }
+
+        function schedule() {
+            if (scheduled) return;
+            scheduled = true;
+            window.requestAnimationFrame(function() {
+                scheduled = false;
+                sync();
+            });
+        }
+
+        if (vv) {
+            vv.addEventListener('resize', schedule);
+            vv.addEventListener('scroll', schedule);
+        }
+        window.addEventListener('resize', schedule);
+        window.addEventListener('orientationchange', schedule);
+        if (mobile.addEventListener) {
+            mobile.addEventListener('change', schedule);
+        } else if (mobile.addListener) {
+            mobile.addListener(schedule);
+        }
+        // iOS сначала прокручивает страницу под фокус, а потом меняет
+        // visualViewport — повторяем замер после того, как клавиатура встанет.
+        document.addEventListener('focusin', function() {
+            window.setTimeout(schedule, 350);
+        });
+        document.addEventListener('focusout', function() {
+            window.setTimeout(schedule, 350);
+        });
+        sync();
+    })();
 })();

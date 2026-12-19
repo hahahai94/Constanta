@@ -1,0 +1,81 @@
+{% comment %}
+Нижняя навигация для телефонов. Показывается только на списочных экранах:
+внутри открытого чата её место занимает переписка, а десктопная шапка
+на мобильных скрыта (см. static/css/style.css, блок «Мобильный каркас»).
+{% endcomment %}
+<nav class="mobile-tabbar" aria-label="Основная навигация">
+    <a class="mobile-tab {% if url_name == 'main' %}active{% endif %}" href="{% url 'main' %}">
+        <span class="mobile-tab-icon">
+            <i class="fa-solid fa-comments"></i>
+            <span class="mobile-tab-badge {% if not unread_messages_count %}d-none{% endif %}"
+                  data-badge="chat">{{ unread_messages_count }}</span>
+        </span>
+        <span class="mobile-tab-label">Чаты</span>
+    </a>
+    <a class="mobile-tab {% if url_name == 'groups' or url_name == 'group_chat' %}active{% endif %}" href="{% url 'groups' %}">
+        <span class="mobile-tab-icon">
+            <i class="fa-solid fa-folder"></i>
+            <span class="mobile-tab-badge {% if not unread_groups_count %}d-none{% endif %}"
+                  data-badge="group">{{ unread_groups_count }}</span>
+        </span>
+        <span class="mobile-tab-label">Группы</span>
+    </a>
+    <a class="mobile-tab {% if url_name == 'channel_list' or url_name == 'channel_view' %}active{% endif %}" href="{% url 'channel_list' %}">
+        <span class="mobile-tab-icon">
+            <i class="fa-solid fa-bullhorn"></i>
+            <span class="mobile-tab-badge {% if not unread_channels_count %}d-none{% endif %}"
+                  data-badge="channel">{{ unread_channels_count }}</span>
+        </span>
+        <span class="mobile-tab-label">Каналы</span>
+    </a>
+    <a class="mobile-tab {% if url_name == 'users_catalog' or url_name == 'public_profile' %}active{% endif %}" href="{% url 'users_catalog' %}">
+        <span class="mobile-tab-icon"><i class="fa-solid fa-magnifying-glass"></i></span>
+        <span class="mobile-tab-label">Люди</span>
+    </a>
+    <button type="button"
+            class="mobile-tab {% if url_name == 'task_lists' or url_name == 'task_list_detail' or url_name == 'profile' or url_name == 'change_username' or url_name == 'change_password' or url_name == 'notifications' %}active{% endif %}"
+            data-bs-toggle="offcanvas" data-bs-target="#mobile-more"
+            aria-controls="mobile-more" aria-label="Ещё разделы">
+        <span class="mobile-tab-icon"><i class="fa-solid fa-ellipsis"></i></span>
+        <span class="mobile-tab-label">Ещё</span>
+    </button>
+</nav>
+
+<div class="offcanvas offcanvas-bottom mobile-more" tabindex="-1" id="mobile-more"
+     aria-labelledby="mobile-more-title">
+    <div class="offcanvas-header">
+        <h5 class="offcanvas-title" id="mobile-more-title">Ещё</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Закрыть"></button>
+    </div>
+    <div class="offcanvas-body">
+        <div class="mobile-more-grid">
+            <a class="mobile-more-item" href="{% url 'task_lists' %}">
+                <span class="mobile-more-icon"><i class="fa-solid fa-list-check"></i></span>
+                <span>Задачи</span>
+            </a>
+            <a class="mobile-more-item" href="{% url 'notifications' %}">
+                <span class="mobile-more-icon">
+                    <i class="fa-solid fa-bell"></i>
+                    <span class="mobile-more-badge {% if not unread_notifications_count %}d-none{% endif %}"
+                          data-badge="notification">{{ unread_notifications_count }}</span>
+                </span>
+                <span>Уведомления</span>
+            </a>
+            <a class="mobile-more-item" href="{% url 'profile' %}">
+                <span class="mobile-more-icon"><i class="fa-solid fa-user"></i></span>
+                <span>Профиль</span>
+            </a>
+            <button type="button" class="mobile-more-item" data-theme-toggle>
+                <span class="mobile-more-icon"><i class="fa-solid fa-circle-half-stroke"></i></span>
+                <span data-theme-label>Тёмная тема</span>
+            </button>
+            <form method="post" action="{% url 'logout' %}" class="mobile-more-form">
+                {% csrf_token %}
+                <button type="submit" class="mobile-more-item mobile-more-danger">
+                    <span class="mobile-more-icon"><i class="fa-solid fa-right-from-bracket"></i></span>
+                    <span>Выйти</span>
+                </button>
+            </form>
+        </div>
+    </div>
+</div>
