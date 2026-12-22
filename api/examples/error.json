@@ -1,0 +1,9 @@
+{
+  "error": {
+    "code": "insufficient_scope",
+    "message": "Недостаточно прав у токена",
+    "details": {
+      "required_scopes": ["messages:write"]
+    }
+  }
+}

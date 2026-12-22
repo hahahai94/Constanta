@@ -1,0 +1,3034 @@
+openapi: 3.1.0
+info:
+  title: Constanta API
+  version: 1.0.0
+  description: |
+    Версионированный JSON API Constanta.
+
+    * `/api/v1/` — системное API. Аутентификация: долгоживущий Bearer-токен
+      устройства (`ctd_...`), выданный `POST /api/v1/auth/login/` или
+      `POST /api/v1/me/devices/`. Сессии Django и старый `User.api_key_hash`
+      здесь не принимаются.
+    * `/openapi/v1/` — открытое API для ботов и интеграций. Аутентификация:
+      Bearer-ключ аккаунта с `is_bot=true` (`ct_...`), выданный владельцем
+      через `/api/v1/me/bots/`.
+
+    Все ответы, включая ошибки, — JSON, кроме скачивания вложений
+    (`GET .../attachments/{message_id}/`). Единый формат ошибки:
+    `{"error": {"code", "message", "details"}}`.
+
+    Время — ISO-8601 UTC (`Z`). Идентификаторы сообщений/групп/каналов/устройств —
+    UUID-строки; идентификаторы пользователей и ботов — целые числа.
+  contact:
+    name: Constanta
+servers:
+  - url: http://127.0.0.1:8000
+    description: Локальный сервер разработки
+tags:
+  - name: auth
+  - name: account
+  - name: devices
+  - name: bots
+  - name: conversations
+  - name: messages
+  - name: attachments
+  - name: notifications
+  - name: groups
+  - name: channels
+  - name: openapi
+paths:
+  /api/v1/auth/login/:
+    post:
+      tags: [auth]
+      operationId: authLogin
+      summary: Вход по логину и паролю, выдача токена устройства
+      description: |
+        Пароль бота и забаненного/отключённого аккаунта отклоняется с `401
+        invalid_credentials`. Лимиты: 20 запросов/5 минут на IP и 5 неудачных
+        попыток/15 минут на имя пользователя (`429 rate_limited`).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            examples:
+              default:
+                summary: Вход с параметрами устройства
+                value:
+                  username: alice
+                  password: secret
+                  device_name: Laptop
+                  platform: desktop
+                  scopes: [profile:read, messages:read, messages:write]
+                  expires_in_days: 90
+      responses:
+        '200':
+          description: Токен устройства выдан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/auth/logout/:
+    post:
+      tags: [auth]
+      operationId: authLogout
+      summary: Отозвать текущее устройство
+      security:
+        - DeviceBearer: []
+      responses:
+        '200':
+          description: Токен отозван
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [revoked]
+                properties:
+                  revoked:
+                    const: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/me/:
+    get:
+      tags: [account]
+      operationId: getMe
+      summary: Текущий пользователь и параметры токена
+      security:
+        - DeviceBearer: [profile:read]
+      responses:
+        '200':
+          description: Карточка пользователя
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/users/:
+    get:
+      tags: [account]
+      operationId: searchUsers
+      summary: Поиск пользователей и ботов по username/nicк
+      security:
+        - DeviceBearer: [profile:read]
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 100
+          description: Подстрока username или ника (без учёта регистра)
+      responses:
+        '200':
+          description: До 50 активных незабаненных пользователей (кроме себя)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserSearchResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/me/devices/:
+    get:
+      tags: [devices]
+      operationId: listDevices
+      summary: Список устройств аккаунта
+      security:
+        - DeviceBearer: [devices:manage]
+      responses:
+        '200':
+          description: Устройства (новые первыми, до 50)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [devices]
+      operationId: createDevice
+      summary: Создать дополнительное устройство
+      description: |
+        Секрет токена возвращается один раз. `scopes` по умолчанию — все
+        доступные scopes; `expires_in_days` — от 1 до 3650 (по умолчанию
+        бессрочно).
+      security:
+        - DeviceBearer: [devices:manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceCreateRequest'
+      responses:
+        '201':
+          description: Устройство создано
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceCreateResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/me/devices/{device_id}/:
+    delete:
+      tags: [devices]
+      operationId: revokeDevice
+      summary: Отозвать устройство
+      security:
+        - DeviceBearer: [devices:manage]
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+      responses:
+        '200':
+          description: Устройство отозвано (идемпотентно)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/me/bots/:
+    get:
+      tags: [bots]
+      operationId: listBots
+      summary: Боты, привязанные к аккаунту
+      security:
+        - DeviceBearer: [bots:manage]
+      responses:
+        '200':
+          description: Список ботов (до 50)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [bots]
+      operationId: createBot
+      summary: Создать бота и получить его API-ключ
+      description: |
+        Создаёт аккаунт с `is_bot=true`, `bot_owner=<текущий пользователь>` и
+        непригодным для входа паролем. `username` — 5–25 символов,
+        допустимы буквы, цифры и `@/./+/-/_`. API-ключ (`ct_...`) показывается
+        один раз.
+      security:
+        - DeviceBearer: [bots:manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotCreateRequest'
+      responses:
+        '201':
+          description: Бот создан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotCreateResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/me/bots/{bot_id}/:
+    get:
+      tags: [bots]
+      operationId: getBot
+      summary: Карточка бота
+      security:
+        - DeviceBearer: [bots:manage]
+      parameters:
+        - $ref: '#/components/parameters/BotId'
+      responses:
+        '200':
+          description: Бот
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags: [bots]
+      operationId: updateBot
+      summary: Изменить карточку или активность бота
+      description: |
+        `display_name` — ник (только ASCII буквы, цифры и `_`, до 35
+        символов) или `null`/пустая строка для сброса.
+      security:
+        - DeviceBearer: [bots:manage]
+      parameters:
+        - $ref: '#/components/parameters/BotId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotPatchRequest'
+      responses:
+        '200':
+          description: Обновлённый бот
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [bots]
+      operationId: deleteBot
+      summary: Удалить бота (и его ключ)
+      security:
+        - DeviceBearer: [bots:manage]
+      parameters:
+        - $ref: '#/components/parameters/BotId'
+      responses:
+        '200':
+          description: Бот удалён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteBotResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/me/bots/{bot_id}/rotate-key/:
+    post:
+      tags: [bots]
+      operationId: rotateBotKey
+      summary: Перевыпустить API-ключ бота
+      description: Старый ключ перестаёт работать сразу.
+      security:
+        - DeviceBearer: [bots:manage]
+      parameters:
+        - $ref: '#/components/parameters/BotId'
+      responses:
+        '200':
+          description: Новый ключ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotRotateKeyResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/conversations/:
+    get:
+      tags: [conversations]
+      operationId: listConversations
+      summary: Личные чаты, группы и каналы пользователя
+      security:
+        - DeviceBearer: [messages:read]
+      parameters:
+        - name: active_conversation_key
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Ключ открытого чата для флага `is_active`
+      responses:
+        '200':
+          description: Список бесед
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/messages/:
+    post:
+      tags: [messages]
+      operationId: sendMessage
+      summary: Отправить сообщение или пост
+      description: |
+        `conversation_key`: `direct:<id>`, `group:<uuid>` или `channel:<uuid>`.
+
+        Идемпотентность: если передан `client_key` (8–64 символа
+        `[A-Za-z0-9._:-]`) и сообщение с таким ключом уже создано этим
+        пользователем в этом же чате, возвращается `200` с тем же сообщением и
+        `replayed=true`. Повтор ключа в другом чате или для удалённого
+        сообщения — `409 client_key_conflict`.
+
+        Для группы нужна роль не `muted`; для канала — `owner`/`admin`
+        (для приватного канала ещё и подписка). Публичный канал можно читать
+        без подписки.
+
+        Поддерживаются `application/json` и `multipart/form-data` (поле
+        `attachment` — файл).
+      security:
+        - DeviceBearer: [messages:write]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMessageRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SendMessageMultipartRequest'
+      responses:
+        '200':
+          description: Повтор идемпотентной отправки
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageMutationResponse'
+        '201':
+          description: Сообщение создано
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageMutationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/messages/sync/:
+    get:
+      tags: [messages]
+      operationId: syncMessages
+      summary: Догон новых сообщений после курсора
+      description: |
+        Без `after` возвращает последние `limit` сообщений чата (хвост).
+        С `after` — до `limit` сообщений строго новее курсора по возрастанию.
+      security:
+        - DeviceBearer: [messages:read]
+      parameters:
+        - $ref: '#/components/parameters/ConversationKeyQuery'
+        - $ref: '#/components/parameters/AfterCursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Порция сообщений
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncMessagesResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/messages/history/:
+    get:
+      tags: [messages]
+      operationId: messagesHistory
+      summary: История сообщений до курсора
+      description: |
+        Возвращает страницу старых сообщений (по возрастанию) строго до
+        `before`. Для следующей страницы передайте `before=earlier_cursor`.
+      security:
+        - DeviceBearer: [messages:read]
+      parameters:
+        - $ref: '#/components/parameters/ConversationKeyQuery'
+        - $ref: '#/components/parameters/BeforeCursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Страница истории
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoryResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/messages/{message_id}/:
+    delete:
+      tags: [messages]
+      operationId: deleteMessage
+      summary: Мягко удалить сообщение
+      description: |
+        Автор может удалить своё сообщение; владелец группы или участник с
+        правом `delete_messages` — сообщение участника (с учётом иерархии
+        ролей). Посты каналов через этот метод не удаляются.
+      security:
+        - DeviceBearer: [messages:write]
+      parameters:
+        - $ref: '#/components/parameters/MessageId'
+      responses:
+        '200':
+          description: Сообщение удалено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteMessageResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/attachments/{message_id}/:
+    get:
+      tags: [attachments]
+      operationId: downloadAttachment
+      summary: Скачать вложение сообщения
+      description: |
+        Требует доступ к чату сообщения. `inline=1` отдаёт изображения/голосовые
+        без `Content-Disposition: attachment`; `inline=1&thumb=1` — превью
+        изображения (JPEG). Ошибки всегда JSON.
+      security:
+        - DeviceBearer: [messages:read]
+      parameters:
+        - $ref: '#/components/parameters/MessageId'
+        - name: inline
+          in: query
+          schema:
+            type: string
+            enum: ['0', '1']
+        - name: thumb
+          in: query
+          schema:
+            type: string
+            enum: ['0', '1']
+      responses:
+        '200':
+          description: Содержимое файла
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+            X-Content-Type-Options:
+              schema:
+                type: string
+                const: nosniff
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/notifications/poll/:
+    get:
+      tags: [notifications]
+      operationId: pollNotifications
+      summary: Непрочитанные уведомления после since и счётчики
+      description: |
+        С `since` возвращает до 20 сгруппированных событий с
+        `updated_at > since`, а также новый курсор и счётчики шапки.
+      security:
+        - DeviceBearer: [notifications:read]
+      parameters:
+        - name: since
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: ISO-8601 время последнего известного курсора
+      responses:
+        '200':
+          description: События и счётчики
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPollResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/notifications/read-all/:
+    post:
+      tags: [notifications]
+      operationId: markAllNotificationsRead
+      summary: Отметить все уведомления и личные сообщения прочитанными
+      security:
+        - DeviceBearer: [notifications:read]
+      responses:
+        '200':
+          description: Сколько записей обновлено и новый курсор
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationsReadAllResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/groups/:
+    get:
+      tags: [groups]
+      operationId: listGroups
+      summary: Группы пользователя
+      security:
+        - DeviceBearer: [groups:read]
+      responses:
+        '200':
+          description: Список групп
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [groups]
+      operationId: createGroup
+      summary: Создать группу
+      security:
+        - DeviceBearer: [groups:manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GroupCreateRequest'
+      responses:
+        '201':
+          description: Группа создана (создатель — владелец)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/groups/{group_id}/:
+    get:
+      tags: [groups]
+      operationId: getGroup
+      summary: Карточка группы
+      security:
+        - DeviceBearer: [groups:read]
+      parameters:
+        - $ref: '#/components/parameters/GroupId'
+      responses:
+        '200':
+          description: Группа
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags: [groups]
+      operationId: updateGroup
+      summary: Изменить название/описание или убрать аватар
+      description: Нужно право `edit_group` (у владельца — всегда).
+      security:
+        - DeviceBearer: [groups:manage]
+      parameters:
+        - $ref: '#/components/parameters/GroupId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GroupPatchRequest'
+      responses:
+        '200':
+          description: Обновлённая группа
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [groups]
+      operationId: deleteGroup
+      summary: Удалить группу (только владелец)
+      security:
+        - DeviceBearer: [groups:manage]
+      parameters:
+        - $ref: '#/components/parameters/GroupId'
+      responses:
+        '200':
+          description: Группа удалена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteResourceResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/groups/{group_id}/avatar/:
+    post:
+      tags: [groups]
+      operationId: setGroupAvatar
+      summary: Загрузить аватар группы
+      description: Нужно право `edit_group`. Только multipart/form-data, поле `avatar`.
+      security:
+        - DeviceBearer: [groups:manage]
+      parameters:
+        - $ref: '#/components/parameters/GroupId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [avatar]
+              properties:
+                avatar:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: Группа с новым аватаром
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/groups/{group_id}/members/:
+    get:
+      tags: [groups]
+      operationId: listGroupMembers
+      summary: Участники группы
+      security:
+        - DeviceBearer: [groups:read]
+      parameters:
+        - $ref: '#/components/parameters/GroupId'
+      responses:
+        '200':
+          description: Участники
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupMemberListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/groups/{group_id}/members/add/:
+    post:
+      tags: [groups]
+      operationId: addGroupMember
+      summary: Добавить участника в группу
+      description: Нужно право `add_members`. Укажите `user_id` или `username`.
+      security:
+        - DeviceBearer: [groups:manage]
+      parameters:
+        - $ref: '#/components/parameters/GroupId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GroupMemberAddRequest'
+      responses:
+        '201':
+          description: Участник добавлен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupMemberResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/groups/{group_id}/members/{user_id}/:
+    patch:
+      tags: [groups]
+      operationId: updateGroupMember
+      summary: Изменить роль/права участника группы
+      description: Нужно право `manage_roles`; действуют ограничения иерархии ролей.
+      security:
+        - DeviceBearer: [groups:manage]
+      parameters:
+        - $ref: '#/components/parameters/GroupId'
+        - $ref: '#/components/parameters/UserId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GroupMemberPatchRequest'
+      responses:
+        '200':
+          description: Участник обновлён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupMemberResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [groups]
+      operationId: removeGroupMember
+      summary: Исключить участника группы
+      description: Нужно право `remove_members` (или быть владельцем); владельца исключить нельзя.
+      security:
+        - DeviceBearer: [groups:manage]
+      parameters:
+        - $ref: '#/components/parameters/GroupId'
+        - $ref: '#/components/parameters/UserId'
+      responses:
+        '200':
+          description: Участник исключён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupMemberRemoveResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/channels/:
+    get:
+      tags: [channels]
+      operationId: listChannels
+      summary: Подписанные каналы и публичные каналы для обнаружения
+      security:
+        - DeviceBearer: [channels:read]
+      responses:
+        '200':
+          description: Каналы
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChannelListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [channels]
+      operationId: createChannel
+      summary: Создать канал
+      security:
+        - DeviceBearer: [channels:manage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChannelCreateRequest'
+      responses:
+        '201':
+          description: Канал создан (создатель — владелец)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChannelResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/channels/{channel_id}/:
+    get:
+      tags: [channels]
+      operationId: getChannel
+      summary: Карточка канала
+      security:
+        - DeviceBearer: [channels:read]
+      parameters:
+        - $ref: '#/components/parameters/ChannelId'
+      responses:
+        '200':
+          description: Канал
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChannelResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags: [channels]
+      operationId: updateChannel
+      summary: Изменить канал
+      description: Только владелец или администратор канала.
+      security:
+        - DeviceBearer: [channels:manage]
+      parameters:
+        - $ref: '#/components/parameters/ChannelId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChannelPatchRequest'
+      responses:
+        '200':
+          description: Обновлённый канал
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChannelResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [channels]
+      operationId: deleteChannel
+      summary: Удалить канал (только владелец)
+      security:
+        - DeviceBearer: [channels:manage]
+      parameters:
+        - $ref: '#/components/parameters/ChannelId'
+      responses:
+        '200':
+          description: Канал удалён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteResourceResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/channels/{channel_id}/avatar/:
+    post:
+      tags: [channels]
+      operationId: setChannelAvatar
+      summary: Загрузить аватар канала
+      description: Только владелец или администратор; multipart/form-data, поле `avatar`.
+      security:
+        - DeviceBearer: [channels:manage]
+      parameters:
+        - $ref: '#/components/parameters/ChannelId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [avatar]
+              properties:
+                avatar:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: Канал с новым аватаром
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChannelResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/channels/{channel_id}/members/:
+    get:
+      tags: [channels]
+      operationId: listChannelMembers
+      summary: Участники канала
+      security:
+        - DeviceBearer: [channels:read]
+      parameters:
+        - $ref: '#/components/parameters/ChannelId'
+      responses:
+        '200':
+          description: Участники
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChannelMemberListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/channels/{channel_id}/join/:
+    post:
+      tags: [channels]
+      operationId: joinChannel
+      summary: Подписаться на публичный канал
+      description: Для приватного канала вернёт `403 invite_required`.
+      security:
+        - DeviceBearer: [channels:manage]
+      parameters:
+        - $ref: '#/components/parameters/ChannelId'
+      responses:
+        '200':
+          description: Подписка (идемпотентно)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChannelJoinResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/channels/{channel_id}/leave/:
+    post:
+      tags: [channels]
+      operationId: leaveChannel
+      summary: Отписаться от канала
+      description: Владелец покинуть канал не может (`400 validation_error`).
+      security:
+        - DeviceBearer: [channels:manage]
+      parameters:
+        - $ref: '#/components/parameters/ChannelId'
+      responses:
+        '200':
+          description: Подписка отменена (идемпотентно)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChannelLeaveResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/channels/{channel_id}/invite/regenerate/:
+    post:
+      tags: [channels]
+      operationId: regenerateChannelInvite
+      summary: Перевыпустить приглашение канала (только владелец)
+      security:
+        - DeviceBearer: [channels:manage]
+      parameters:
+        - $ref: '#/components/parameters/ChannelId'
+      responses:
+        '200':
+          description: Канал с новым `invite_url`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChannelResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/channels/{channel_id}/posts/:
+    post:
+      tags: [channels, messages]
+      operationId: createChannelPost
+      summary: Опубликовать пост в канале
+      description: |
+        То же, что `POST /api/v1/messages/` с `conversation_key=channel:<uuid>`,
+        но чат берётся из пути. Нужно быть владельцем или администратором
+        канала. Тело — JSON или multipart (`attachment`).
+      security:
+        - DeviceBearer: [messages:write]
+      parameters:
+        - $ref: '#/components/parameters/ChannelId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMessageBody'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SendMessageMultipartBody'
+      responses:
+        '200':
+          description: Повтор идемпотентной публикации
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageMutationResponse'
+        '201':
+          description: Пост создан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageMutationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/channels/invites/{invite_token}/join/:
+    post:
+      tags: [channels]
+      operationId: joinChannelByInvite
+      summary: Подписаться на канал по приглашению
+      security:
+        - DeviceBearer: [channels:manage]
+      parameters:
+        - name: invite_token
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Подписка (идемпотентно)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChannelJoinResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /openapi/v1/me/:
+    get:
+      tags: [openapi]
+      operationId: openapiGetMe
+      summary: Бот, владелец и параметры ключа
+      security:
+        - BotBearer: []
+      responses:
+        '200':
+          description: Карточка бота
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotMeResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /openapi/v1/users/:
+    get:
+      tags: [openapi]
+      operationId: openapiSearchUsers
+      summary: Поиск пользователей ботом
+      security:
+        - BotBearer: []
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+      responses:
+        '200':
+          description: Пользователи
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserSearchResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /openapi/v1/conversations/:
+    get:
+      tags: [openapi]
+      operationId: openapiListConversations
+      summary: Беседы бота
+      security:
+        - BotBearer: []
+      parameters:
+        - name: active_conversation_key
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Список бесед
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /openapi/v1/messages/:
+    post:
+      tags: [openapi]
+      operationId: openapiSendMessage
+      summary: Отправить сообщение от имени бота
+      description: |
+        Бот может писать в личный чат активному пользователю, в группу, где
+        он участник, и в канал, где он владелец/администратор. Поддерживаются
+        JSON и multipart (`attachment`), идемпотентность по `client_key`.
+      security:
+        - BotBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMessageRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SendMessageMultipartRequest'
+      responses:
+        '200':
+          description: Повтор идемпотентной отправки
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageMutationResponse'
+        '201':
+          description: Сообщение создано
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageMutationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /openapi/v1/messages/sync/:
+    get:
+      tags: [openapi]
+      operationId: openapiSyncMessages
+      summary: Догон сообщений ботом
+      security:
+        - BotBearer: []
+      parameters:
+        - $ref: '#/components/parameters/ConversationKeyQuery'
+        - $ref: '#/components/parameters/AfterCursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Порция сообщений
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncMessagesResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /openapi/v1/messages/history/:
+    get:
+      tags: [openapi]
+      operationId: openapiMessagesHistory
+      summary: История сообщений для бота
+      security:
+        - BotBearer: []
+      parameters:
+        - $ref: '#/components/parameters/ConversationKeyQuery'
+        - $ref: '#/components/parameters/BeforeCursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Страница истории
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoryResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /openapi/v1/messages/{message_id}/:
+    delete:
+      tags: [openapi]
+      operationId: openapiDeleteMessage
+      summary: Удалить сообщение от имени бота
+      security:
+        - BotBearer: []
+      parameters:
+        - $ref: '#/components/parameters/MessageId'
+      responses:
+        '200':
+          description: Сообщение удалено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteMessageResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /openapi/v1/attachments/{message_id}/:
+    get:
+      tags: [openapi]
+      operationId: openapiDownloadAttachment
+      summary: Скачать вложение сообщения ботом
+      security:
+        - BotBearer: []
+      parameters:
+        - $ref: '#/components/parameters/MessageId'
+        - name: inline
+          in: query
+          schema:
+            type: string
+            enum: ['0', '1']
+        - name: thumb
+          in: query
+          schema:
+            type: string
+            enum: ['0', '1']
+      responses:
+        '200':
+          description: Содержимое файла
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /openapi/v1/notifications/poll/:
+    get:
+      tags: [openapi]
+      operationId: openapiPollNotifications
+      summary: Уведомления бота
+      security:
+        - BotBearer: []
+      parameters:
+        - name: since
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: События и счётчики
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPollResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /openapi/v1/notifications/read-all/:
+    post:
+      tags: [openapi]
+      operationId: openapiMarkAllNotificationsRead
+      summary: Отметить уведомления бота прочитанными
+      security:
+        - BotBearer: []
+      responses:
+        '200':
+          description: Обновлённые счётчики
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationsReadAllResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /openapi/v1/channels/{channel_id}/posts/:
+    post:
+      tags: [openapi]
+      operationId: openapiCreateChannelPost
+      summary: Опубликовать пост в канале от имени бота
+      description: Бот должен быть владельцем или администратором канала.
+      security:
+        - BotBearer: []
+      parameters:
+        - $ref: '#/components/parameters/ChannelId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMessageBody'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SendMessageMultipartBody'
+      responses:
+        '200':
+          description: Повтор идемпотентной публикации
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageMutationResponse'
+        '201':
+          description: Пост создан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageMutationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+components:
+  securitySchemes:
+    DeviceBearer:
+      type: http
+      scheme: bearer
+      description: Токен устройства `ctd_...`; scopes перечислены в скобках операции.
+    BotBearer:
+      type: http
+      scheme: bearer
+      description: API-ключ бота `ct_...`, выданный владельцем через `/api/v1/me/bots/`.
+  parameters:
+    DeviceId:
+      name: device_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    BotId:
+      name: bot_id
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    MessageId:
+      name: message_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    GroupId:
+      name: group_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ChannelId:
+      name: channel_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    UserId:
+      name: user_id
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    ConversationKeyQuery:
+      name: conversation_key
+      in: query
+      required: true
+      schema:
+        type: string
+      description: '`direct:<id>`, `group:<uuid>` или `channel:<uuid>`'
+    AfterCursor:
+      name: after
+      in: query
+      required: false
+      schema:
+        type: string
+      description: Курсор `ISO-8601|<uuid>` последнего известного сообщения
+    BeforeCursor:
+      name: before
+      in: query
+      required: false
+      schema:
+        type: string
+      description: Курсор, строго старше которого нужны сообщения
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 30
+  responses:
+    BadRequest:
+      description: Ошибка валидации или некорректный запрос
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: Токен отсутствует, неверен, отозван или просрочен
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+            example: Bearer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: |
+        Нет прав, недостаточно scopes, аккаунт отключён/забанен либо
+        нарушены правила доступа к чату (`forbidden`, `insufficient_scope`,
+        `account_disabled`, `invite_required`, ...)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Ресурс не найден
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Conflict:
+      description: Конфликт состояния (`client_key_conflict`, `username_taken`, лимит и т.п.)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    UnsupportedMediaType:
+      description: Ожидается `application/json` или `multipart/form-data`
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    RateLimited:
+      description: Превышен лимит запросов
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+          description: Секунд до следующей попытки
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    InternalError:
+      description: Внутренняя ошибка (тело всегда JSON)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+  schemas:
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message, details]
+          properties:
+            code:
+              type: string
+              enum:
+                - unauthorized
+                - invalid_token
+                - token_revoked
+                - token_expired
+                - invalid_credentials
+                - account_disabled
+                - bot_token_required
+                - bot_token_forbidden
+                - insufficient_scope
+                - forbidden
+                - not_found
+                - method_not_allowed
+                - validation_error
+                - invalid_json
+                - invalid_command
+                - invalid_cursor
+                - unsupported_media_type
+                - upgrade_required
+                - invalid_conversation_key
+                - invalid_client_key
+                - empty_message
+                - message_too_long
+                - message_too_big
+                - too_many_subscriptions
+                - invalid_reply_to
+                - invalid_attachment
+                - invalid_avatar
+                - client_key_conflict
+                - username_taken
+                - nick_taken
+                - device_limit_reached
+                - bot_limit_reached
+                - group_limit_reached
+                - group_full
+                - already_member
+                - channel_limit_reached
+                - invite_required
+                - attachment_not_found
+                - preview_unavailable
+                - rate_limited
+                - internal_error
+            message:
+              type: string
+            details:
+              type: object
+              additionalProperties: true
+    Scope:
+      type: string
+      enum:
+        - profile:read
+        - devices:manage
+        - bots:manage
+        - messages:read
+        - messages:write
+        - groups:read
+        - groups:manage
+        - channels:read
+        - channels:manage
+        - notifications:read
+    User:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - username
+        - display_name
+        - nick
+        - avatar_url
+        - bio
+        - is_bot
+        - bot_owner_id
+        - is_online
+        - last_seen
+        - created_at
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        display_name:
+          type: string
+        nick:
+          type: string
+        avatar_url:
+          type: string
+        bio:
+          type: string
+        is_bot:
+          type: boolean
+        bot_owner_id:
+          type: [integer, 'null']
+        is_online:
+          type: boolean
+        last_seen:
+          type: [string, 'null']
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+    UserBrief:
+      type: object
+      additionalProperties: false
+      required: [id, username, display_name, avatar_url]
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        display_name:
+          type: string
+        avatar_url:
+          type: string
+    AuthInfo:
+      type: object
+      additionalProperties: false
+      required: [kind, scopes, device_id]
+      properties:
+        kind:
+          type: string
+          enum: [device, bot]
+        scopes:
+          type: array
+          items:
+            type: string
+        device_id:
+          type: [string, 'null']
+          format: uuid
+    Bot:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - username
+        - display_name
+        - nick
+        - avatar_url
+        - is_bot
+        - is_active
+        - bot_owner_id
+        - api_key_prefix
+        - has_api_key
+        - created_at
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        display_name:
+          type: string
+        nick:
+          type: string
+        avatar_url:
+          type: string
+        is_bot:
+          const: true
+        is_active:
+          type: boolean
+        bot_owner_id:
+          type: [integer, 'null']
+        api_key_prefix:
+          type: string
+        has_api_key:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+    Device:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - platform
+        - token_prefix
+        - scopes
+        - created_at
+        - last_used_at
+        - expires_at
+        - revoked_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        platform:
+          type: string
+        token_prefix:
+          type: string
+        scopes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Scope'
+        created_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type: [string, 'null']
+          format: date-time
+        expires_at:
+          type: [string, 'null']
+          format: date-time
+        revoked_at:
+          type: [string, 'null']
+          format: date-time
+        is_current:
+          type: boolean
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          maxLength: 150
+        password:
+          type: string
+          maxLength: 256
+        device_name:
+          type: string
+          maxLength: 100
+        platform:
+          type: string
+          maxLength: 32
+        scopes:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Scope'
+        expires_in_days:
+          type: integer
+          minimum: 1
+          maximum: 3650
+    LoginResponse:
+      type: object
+      additionalProperties: false
+      required: [token, token_type, scopes, expires_at, device, user]
+      properties:
+        token:
+          type: string
+          pattern: '^ctd_'
+        token_type:
+          const: Bearer
+        scopes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Scope'
+        expires_at:
+          type: [string, 'null']
+          format: date-time
+        device:
+          $ref: '#/components/schemas/Device'
+        user:
+          $ref: '#/components/schemas/User'
+    MeResponse:
+      type: object
+      additionalProperties: false
+      required: [user, auth]
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        auth:
+          $ref: '#/components/schemas/AuthInfo'
+    BotMeResponse:
+      type: object
+      additionalProperties: false
+      required: [bot, owner, auth]
+      properties:
+        bot:
+          $ref: '#/components/schemas/Bot'
+        owner:
+          oneOf:
+            - $ref: '#/components/schemas/User'
+            - type: 'null'
+        auth:
+          $ref: '#/components/schemas/AuthInfo'
+    DeviceListResponse:
+      type: object
+      additionalProperties: false
+      required: [devices]
+      properties:
+        devices:
+          type: array
+          items:
+            $ref: '#/components/schemas/Device'
+    DeviceCreateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        platform:
+          type: string
+          maxLength: 32
+        scopes:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Scope'
+        expires_in_days:
+          type: integer
+          minimum: 1
+          maximum: 3650
+    DeviceCreateResponse:
+      type: object
+      additionalProperties: false
+      required: [device, token]
+      properties:
+        device:
+          $ref: '#/components/schemas/Device'
+        token:
+          type: string
+          pattern: '^ctd_'
+    DeviceResponse:
+      type: object
+      additionalProperties: false
+      required: [device]
+      properties:
+        device:
+          $ref: '#/components/schemas/Device'
+    BotListResponse:
+      type: object
+      additionalProperties: false
+      required: [bots]
+      properties:
+        bots:
+          type: array
+          items:
+            $ref: '#/components/schemas/Bot'
+    BotCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [username]
+      properties:
+        username:
+          type: string
+          minLength: 5
+          maxLength: 25
+        display_name:
+          type: [string, 'null']
+          maxLength: 35
+        bio:
+          type: string
+          maxLength: 500
+    BotCreateResponse:
+      type: object
+      additionalProperties: false
+      required: [bot, api_key]
+      properties:
+        bot:
+          $ref: '#/components/schemas/Bot'
+        api_key:
+          type: string
+          pattern: '^ct_'
+    BotResponse:
+      type: object
+      additionalProperties: false
+      required: [bot]
+      properties:
+        bot:
+          $ref: '#/components/schemas/Bot'
+    BotPatchRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        display_name:
+          type: [string, 'null']
+          maxLength: 35
+        bio:
+          type: string
+          maxLength: 500
+        is_active:
+          type: boolean
+    BotRotateKeyResponse:
+      type: object
+      additionalProperties: false
+      required: [bot, api_key]
+      properties:
+        bot:
+          $ref: '#/components/schemas/Bot'
+        api_key:
+          type: string
+          pattern: '^ct_'
+    DeleteBotResponse:
+      type: object
+      additionalProperties: false
+      required: [deleted, id]
+      properties:
+        deleted:
+          const: true
+        id:
+          type: string
+    DeleteResourceResponse:
+      type: object
+      additionalProperties: false
+      required: [deleted, id]
+      properties:
+        deleted:
+          const: true
+        id:
+          type: string
+    UserSearchResponse:
+      type: object
+      additionalProperties: false
+      required: [users]
+      properties:
+        users:
+          type: array
+          items:
+            $ref: '#/components/schemas/User'
+    ConversationItem:
+      type: object
+      additionalProperties: false
+      required:
+        - conversation_key
+        - kind
+        - id
+        - title
+        - avatar_url
+        - direct_peer
+        - role
+        - permissions
+        - unread_count
+        - last_message_id
+        - last_message_preview
+        - last_message_at
+        - is_active
+      properties:
+        conversation_key:
+          type: string
+          pattern: '^(direct:[0-9]+|group:[0-9a-fA-F-]+|channel:[0-9a-fA-F-]+)$'
+        kind:
+          type: string
+          enum: [direct, group, channel]
+        id:
+          type: string
+        title:
+          type: string
+        avatar_url:
+          type: string
+        direct_peer:
+          oneOf:
+            - $ref: '#/components/schemas/UserBrief'
+            - type: 'null'
+        role:
+          type: [string, 'null']
+          enum: [owner, admin, member, muted, subscriber, null]
+        permissions:
+          type: array
+          items:
+            type: string
+        unread_count:
+          type: integer
+          minimum: 0
+        last_message_id:
+          type: [string, 'null']
+          format: uuid
+        last_message_preview:
+          type: string
+        last_message_at:
+          type: [string, 'null']
+          format: date-time
+        is_active:
+          type: boolean
+    ConversationListResponse:
+      type: object
+      additionalProperties: false
+      required: [items, unread_total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConversationItem'
+        unread_total:
+          type: integer
+          minimum: 0
+    ReplyPreview:
+      type: object
+      additionalProperties: false
+      required: [id, sender_username, preview, content, is_deleted]
+      properties:
+        id:
+          type: string
+          format: uuid
+        sender_username:
+          type: string
+        preview:
+          type: string
+        content:
+          type: string
+        is_deleted:
+          type: boolean
+    Attachment:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - url
+        - download_url
+        - inline_url
+        - thumb_url
+        - original_name
+        - name
+        - size
+      properties:
+        type:
+          type: string
+          enum: [image, voice, file, none]
+        url:
+          type: string
+        download_url:
+          type: string
+        inline_url:
+          type: string
+        thumb_url:
+          type: string
+        original_name:
+          type: string
+        name:
+          type: string
+        size:
+          type: integer
+          minimum: 0
+    Message:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - kind
+        - cursor
+        - sender
+        - content
+        - created_at
+        - created_time
+        - created_label
+        - mentions
+        - is_mentioned
+        - is_own
+        - show_sender
+        - can_delete
+        - preview
+        - reply_to
+        - attachment
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [direct, group, channel]
+        cursor:
+          type: string
+        sender:
+          $ref: '#/components/schemas/UserBrief'
+        content:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        created_time:
+          type: string
+        created_label:
+          type: string
+        mentions:
+          type: array
+          items:
+            type: integer
+        is_mentioned:
+          type: boolean
+        is_own:
+          type: boolean
+        show_sender:
+          type: boolean
+        can_delete:
+          type: boolean
+        preview:
+          type: string
+        reply_to:
+          oneOf:
+            - $ref: '#/components/schemas/ReplyPreview'
+            - type: 'null'
+        attachment:
+          oneOf:
+            - $ref: '#/components/schemas/Attachment'
+            - type: 'null'
+    SendMessageBody:
+      type: object
+      additionalProperties: false
+      required: [content]
+      properties:
+        content:
+          type: string
+          maxLength: 2000
+        client_key:
+          type: string
+          pattern: '^[A-Za-z0-9._:-]{8,64}$'
+        reply_to_id:
+          type: string
+          format: uuid
+    SendMessageRequest:
+      type: object
+      additionalProperties: false
+      required: [conversation_key, content]
+      properties:
+        conversation_key:
+          type: string
+          pattern: '^(direct:[0-9]+|group:[0-9a-fA-F-]+|channel:[0-9a-fA-F-]+)$'
+        content:
+          type: string
+          maxLength: 2000
+        client_key:
+          type: string
+          pattern: '^[A-Za-z0-9._:-]{8,64}$'
+        reply_to_id:
+          type: string
+          format: uuid
+    SendMessageMultipartBody:
+      type: object
+      additionalProperties: false
+      properties:
+        content:
+          type: string
+          maxLength: 2000
+        client_key:
+          type: string
+          pattern: '^[A-Za-z0-9._:-]{8,64}$'
+        reply_to_id:
+          type: string
+          format: uuid
+        attachment:
+          type: string
+          format: binary
+    SendMessageMultipartRequest:
+      type: object
+      additionalProperties: false
+      required: [conversation_key]
+      properties:
+        conversation_key:
+          type: string
+          pattern: '^(direct:[0-9]+|group:[0-9a-fA-F-]+|channel:[0-9a-fA-F-]+)$'
+        content:
+          type: string
+          maxLength: 2000
+        client_key:
+          type: string
+          pattern: '^[A-Za-z0-9._:-]{8,64}$'
+        reply_to_id:
+          type: string
+          format: uuid
+        attachment:
+          type: string
+          format: binary
+    MessageMutationResponse:
+      type: object
+      additionalProperties: false
+      required: [message, message_id, conversation_key, cursor, event_id, replayed]
+      properties:
+        message:
+          $ref: '#/components/schemas/Message'
+        message_id:
+          type: string
+          format: uuid
+        conversation_key:
+          type: string
+        cursor:
+          type: string
+        event_id:
+          type: string
+        replayed:
+          type: boolean
+    SyncMessagesResponse:
+      type: object
+      additionalProperties: false
+      required: [conversation_key, messages, cursor, has_more]
+      properties:
+        conversation_key:
+          type: string
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/Message'
+        cursor:
+          type: string
+        has_more:
+          type: boolean
+    HistoryResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - conversation_key
+        - messages
+        - has_earlier
+        - earlier_cursor
+        - latest_cursor
+      properties:
+        conversation_key:
+          type: string
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/Message'
+        has_earlier:
+          type: boolean
+        earlier_cursor:
+          type: [string, 'null']
+        latest_cursor:
+          type: [string, 'null']
+    DeleteMessageResponse:
+      type: object
+      additionalProperties: false
+      required: [deleted, message_id, event_id]
+      properties:
+        deleted:
+          const: true
+        message_id:
+          type: string
+          format: uuid
+        event_id:
+          type: string
+    NotificationEvent:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - event_id
+        - type
+        - conversation_key
+        - title
+        - message
+        - url
+        - icon
+        - count
+        - unread_count
+        - updated_at
+      properties:
+        id:
+          type: string
+        event_id:
+          type: string
+        type:
+          type: string
+        conversation_key:
+          type: string
+        title:
+          type: string
+        message:
+          type: string
+        url:
+          type: string
+        icon:
+          type: string
+        count:
+          type: integer
+          minimum: 0
+        unread_count:
+          type: integer
+          minimum: 0
+        updated_at:
+          type: [string, 'null']
+          format: date-time
+    NotificationPollResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - events
+        - cursor
+        - unread_messages_count
+        - unread_groups_count
+        - unread_channels_count
+        - unread_notifications_count
+      properties:
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/NotificationEvent'
+        cursor:
+          type: string
+          format: date-time
+        unread_messages_count:
+          type: integer
+          minimum: 0
+        unread_groups_count:
+          type: integer
+          minimum: 0
+        unread_channels_count:
+          type: integer
+          minimum: 0
+        unread_notifications_count:
+          type: integer
+          minimum: 0
+    NotificationsReadAllResponse:
+      type: object
+      additionalProperties: false
+      required: [notifications_updated, messages_updated, cursor]
+      properties:
+        notifications_updated:
+          type: integer
+          minimum: 0
+        messages_updated:
+          type: integer
+          minimum: 0
+        cursor:
+          type: string
+          format: date-time
+    Group:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - description
+        - owner_id
+        - avatar_url
+        - role
+        - permissions
+        - unread_count
+        - member_count
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+        owner_id:
+          type: integer
+        avatar_url:
+          type: string
+        role:
+          type: [string, 'null']
+          enum: [owner, admin, member, muted, null]
+        permissions:
+          type: array
+          items:
+            type: string
+        unread_count:
+          type: integer
+          minimum: 0
+        member_count:
+          type: integer
+          minimum: 0
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    GroupListResponse:
+      type: object
+      additionalProperties: false
+      required: [groups]
+      properties:
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/Group'
+    GroupResponse:
+      type: object
+      additionalProperties: false
+      required: [group]
+      properties:
+        group:
+          $ref: '#/components/schemas/Group'
+    GroupCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 1000
+    GroupPatchRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 1000
+        remove_avatar:
+          type: boolean
+    GroupMember:
+      type: object
+      additionalProperties: false
+      required:
+        - user
+        - role
+        - permissions
+        - joined_at
+        - can_manage_role
+        - can_mute
+        - can_remove
+      properties:
+        user:
+          $ref: '#/components/schemas/UserBrief'
+        role:
+          type: string
+          enum: [owner, admin, member, muted]
+        permissions:
+          type: array
+          items:
+            type: string
+        joined_at:
+          type: string
+          format: date-time
+        can_manage_role:
+          type: boolean
+        can_mute:
+          type: boolean
+        can_remove:
+          type: boolean
+    GroupMemberListResponse:
+      type: object
+      additionalProperties: false
+      required: [members]
+      properties:
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/GroupMember'
+    GroupMemberResponse:
+      type: object
+      additionalProperties: false
+      required: [member]
+      properties:
+        member:
+          $ref: '#/components/schemas/GroupMember'
+    GroupMemberAddRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        user_id:
+          type: integer
+          minimum: 1
+        username:
+          type: string
+    GroupMemberPatchRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        role:
+          type: string
+          enum: [admin, member, muted]
+        permissions:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            enum:
+              - delete_messages
+              - remove_members
+              - add_members
+              - manage_roles
+              - mute_members
+              - edit_group
+    GroupMemberRemoveResponse:
+      type: object
+      additionalProperties: false
+      required: [removed, user_id]
+      properties:
+        removed:
+          const: true
+        user_id:
+          type: integer
+    Channel:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - description
+        - owner_id
+        - avatar_url
+        - is_private
+        - is_subscribed
+        - role
+        - unread_count
+        - invite_url
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+        owner_id:
+          type: integer
+        avatar_url:
+          type: string
+        is_private:
+          type: boolean
+        is_subscribed:
+          type: boolean
+        role:
+          type: [string, 'null']
+          enum: [owner, admin, subscriber, null]
+        unread_count:
+          type: integer
+          minimum: 0
+        invite_url:
+          type: [string, 'null']
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    ChannelListResponse:
+      type: object
+      additionalProperties: false
+      required: [subscribed, discover]
+      properties:
+        subscribed:
+          type: array
+          items:
+            $ref: '#/components/schemas/Channel'
+        discover:
+          type: array
+          items:
+            $ref: '#/components/schemas/Channel'
+    ChannelResponse:
+      type: object
+      additionalProperties: false
+      required: [channel]
+      properties:
+        channel:
+          $ref: '#/components/schemas/Channel'
+    ChannelCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 1000
+        is_private:
+          type: boolean
+    ChannelPatchRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 1000
+        is_private:
+          type: boolean
+        remove_avatar:
+          type: boolean
+    ChannelJoinResponse:
+      type: object
+      additionalProperties: false
+      required: [joined, channel]
+      properties:
+        joined:
+          type: boolean
+        channel:
+          $ref: '#/components/schemas/Channel'
+    ChannelLeaveResponse:
+      type: object
+      additionalProperties: false
+      required: [left, channel_id]
+      properties:
+        left:
+          const: true
+        channel_id:
+          type: string
+          format: uuid
+    ChannelMember:
+      type: object
+      additionalProperties: false
+      required: [user, role, joined_at, is_self]
+      properties:
+        user:
+          $ref: '#/components/schemas/UserBrief'
+        role:
+          type: string
+          enum: [owner, admin, subscriber]
+        joined_at:
+          type: [string, 'null']
+          format: date-time
+        is_self:
+          type: boolean
+    ChannelMemberListResponse:
+      type: object
+      additionalProperties: false
+      required: [members]
+      properties:
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChannelMember'

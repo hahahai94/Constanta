@@ -1,7 +1,5 @@
 """Просмотр уведомлений и фоновый опрос."""
 
-from collections import OrderedDict
-
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.http import JsonResponse
@@ -10,61 +8,17 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from django.views.decorators.http import require_POST
 
-from chat.utils.notifications import mark_conversation_read, unread_summary
+from chat.serializers import serialize_notification_event
+from chat.utils.notifications import (
+    mark_conversation_read,
+    notification_groups as _notification_groups,
+    unread_summary,
+)
 from users.models import Notification
 from users.ratelimit import rate_limit
 
 NOTIFICATIONS_PER_PAGE = 20
 NOTIFICATION_SCAN_LIMIT = 500
-
-
-def _notification_groups(notifications):
-    """Одна запись на чат; счётчик — непрочитанные сообщения/события."""
-    groups = OrderedDict()
-    for note in notifications:
-        key = note.conversation_key or f'note:{note.id}'
-        group = groups.get(key)
-        if group is None:
-            group = {
-                'id': note.id,
-                'notification_type': note.notification_type,
-                'conversation_key': note.conversation_key,
-                'title': note.title,
-                'message': note.message,
-                'url': note.url,
-                'icon': note.get_icon(),
-                'latest_at': note.updated_at or note.created_at,
-                'message_unread': 0,
-                'event_count': 0,
-                'is_unread': False,
-            }
-            groups[key] = group
-
-        latest_at = note.updated_at or note.created_at
-        if latest_at >= group['latest_at']:
-            group.update({
-                'id': note.id,
-                'notification_type': note.notification_type,
-                'title': note.title,
-                'message': note.message,
-                'url': note.url,
-                'icon': note.get_icon(),
-                'latest_at': latest_at,
-            })
-
-        if not note.is_read:
-            group['is_unread'] = True
-            if note.notification_type == 'message':
-                group['message_unread'] += note.unread_count or 1
-            else:
-                group['event_count'] += 1
-
-    for group in groups.values():
-        group['unread_count'] = max(
-            group['message_unread'], group['event_count'],
-            1 if group['is_unread'] else 0,
-        )
-    return list(groups.values())
 
 
 @login_required
@@ -147,17 +101,7 @@ def notification_poll(request):
             updated_at__lte=cursor,
         ).order_by('-updated_at')[:20]
         for group in _notification_groups(notes):
-            events.append({
-                'id': str(group['id']),
-                'type': group['notification_type'],
-                'conversation_key': group['conversation_key'],
-                'title': group['title'],
-                'message': group['message'],
-                'url': group['url'],
-                'icon': group['icon'],
-                'count': group['unread_count'],
-                'unread_count': group['unread_count'],
-            })
+            events.append(serialize_notification_event(group))
 
     summary = unread_summary(request.user)
     return JsonResponse({

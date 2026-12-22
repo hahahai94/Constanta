@@ -17,20 +17,23 @@
 
             const previousHeight = container.scrollHeight;
             const anchor = container.querySelector('[data-message-id]');
-            const wrapper = document.createElement('template');
-            wrapper.innerHTML = (data.html || '').trim();
+            const messages = Array.isArray(data.messages) ? data.messages : [];
 
-            Array.from(wrapper.content.children).forEach(function(node) {
-                const messageId = node.dataset ? node.dataset.messageId : '';
+            messages.forEach(function(message) {
+                if (!message) return;
+                const messageId = message.id != null ? String(message.id) : '';
                 if (messageId && window.deletedMessageIds &&
-                        window.deletedMessageIds.has(String(messageId))) {
+                        window.deletedMessageIds.has(messageId)) {
                     return;
                 }
                 if (messageId && container.querySelector(
                         '[data-message-id="' + messageId + '"]')) {
                     return;
                 }
-                container.insertBefore(node, anchor);
+                const node = window.renderMessageNode
+                    ? window.renderMessageNode(message)
+                    : null;
+                if (node) container.insertBefore(node, anchor);
             });
             container.scrollTop += container.scrollHeight - previousHeight;
             if (window.trimMessageWindow) window.trimMessageWindow(container);

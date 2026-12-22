@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "/api/v1/messages/sync/?conversation_key=direct:2&after=2026-12-20T10:14:00.000000Z|00000000-0000-0000-0000-000000000000&limit=30",
+    "headers": {
+      "Authorization": "Bearer ctd_ExampleSecretTokenValueDoNotUseInProduction"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "conversation_key": "direct:2",
+      "messages": [
+        {
+          "id": "1b5c4f08-b576-4e98-826c-de8f0a1b2c3d",
+          "kind": "direct",
+          "cursor": "2026-12-20T10:15:00.123456Z|1b5c4f08-b576-4e98-826c-de8f0a1b2c3d",
+          "sender": {
+            "id": 2,
+            "username": "bob",
+            "display_name": "Bob",
+            "avatar_url": ""
+          },
+          "content": "Привет!",
+          "created_at": "2026-12-20T10:15:00.123456Z",
+          "created_time": "20:15",
+          "created_label": "20.12.2026 20:15",
+          "mentions": [],
+          "is_mentioned": false,
+          "is_own": false,
+          "show_sender": false,
+          "can_delete": false,
+          "preview": "Привет!",
+          "reply_to": null,
+          "attachment": null
+        }
+      ],
+      "cursor": "2026-12-20T10:15:00.123456Z|1b5c4f08-b576-4e98-826c-de8f0a1b2c3d",
+      "has_more": false
+    }
+  }
+}

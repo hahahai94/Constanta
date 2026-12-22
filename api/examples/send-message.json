@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "POST",
+    "url": "/api/v1/messages/",
+    "headers": {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer ctd_ExampleSecretTokenValueDoNotUseInProduction"
+    },
+    "body": {
+      "conversation_key": "direct:2",
+      "content": "Привет, bob!",
+      "client_key": "web-msg-20261220-0001",
+      "reply_to_id": null
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "message": {
+        "id": "1b5c4f08-b576-4e98-826c-de8f0a1b2c3d",
+        "kind": "direct",
+        "cursor": "2026-12-20T10:15:00.123456Z|1b5c4f08-b576-4e98-826c-de8f0a1b2c3d",
+        "sender": {
+          "id": 1,
+          "username": "alice",
+          "display_name": "Alice",
+          "avatar_url": ""
+        },
+        "content": "Привет, bob!",
+        "created_at": "2026-12-20T10:15:00.123456Z",
+        "created_time": "20:15",
+        "created_label": "20.12.2026 20:15",
+        "mentions": [],
+        "is_mentioned": false,
+        "is_own": true,
+        "show_sender": false,
+        "can_delete": true,
+        "preview": "Привет, bob!",
+        "reply_to": null,
+        "attachment": null
+      },
+      "message_id": "1b5c4f08-b576-4e98-826c-de8f0a1b2c3d",
+      "conversation_key": "direct:2",
+      "cursor": "2026-12-20T10:15:00.123456Z|1b5c4f08-b576-4e98-826c-de8f0a1b2c3d",
+      "event_id": "msg:1b5c4f08-b576-4e98-826c-de8f0a1b2c3d:created",
+      "replayed": false
+    }
+  },
+  "replay": {
+    "response_status": 200,
+    "response_body_extra": {"replayed": true},
+    "note": "Повтор с тем же client_key в том же чате возвращает то же сообщение и replayed=true."
+  }
+}

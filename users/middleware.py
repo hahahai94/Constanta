@@ -23,6 +23,12 @@ class ApiKeyMiddleware(MiddlewareMixin):
     """
 
     def process_request(self, request):
+        # Версионированный API сам проверяет Bearer-токены устройств/ботов
+        # и отдаёт ошибки в едином формате контракта. Legacy-ключ
+        # User.api_key_hash здесь не должен перехватывать запрос.
+        path = getattr(request, 'path', '') or ''
+        if path.startswith('/api/v1/') or path.startswith('/openapi/v1/'):
+            return None
         token = presented_api_key(request)
         if token == '':
             return None

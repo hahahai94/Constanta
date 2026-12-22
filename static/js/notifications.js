@@ -111,8 +111,9 @@
         })
             .then(function (r) { return r.ok ? r.json() : null; })
             .then(function (data) {
-                if (data && typeof data.html === 'string') {
-                    chatListEl.innerHTML = data.html;
+                if (data && Array.isArray(data.chats) &&
+                        typeof window.renderChatList === 'function') {
+                    window.renderChatList(chatListEl, data.chats);
                 }
             })
             .catch(function () {});

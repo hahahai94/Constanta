@@ -117,10 +117,12 @@ class PollWithoutCursorTests(TestCase):
     def test_direct_poll_without_after_returns_newest_not_oldest(self):
         created = self._stamp_direct(POLL_MAX_MESSAGES + 5)
         response = self.client.get(reverse('api_poll'), {'user_id': self.peer.id})
-        html = response.json()['html']
-        self.assertEqual(response.json()['count'], POLL_MAX_MESSAGES)
-        self.assertNotIn(str(created[0].id), html)
-        self.assertIn(str(created[-1].id), html)
+        data = response.json()
+        self.assertNotIn('html', data)
+        ids = [message['id'] for message in data['messages']]
+        self.assertEqual(data['count'], POLL_MAX_MESSAGES)
+        self.assertNotIn(str(created[0].id), ids)
+        self.assertIn(str(created[-1].id), ids)
 
     def test_group_poll_without_after_returns_newest_not_oldest(self):
         group = Group.objects.create(name='PollGroup', owner=self.user)
@@ -134,17 +136,20 @@ class PollWithoutCursorTests(TestCase):
                 created_at=base + timedelta(seconds=index))
             created.append(message)
         response = self.client.get(reverse('api_poll'), {'group_id': str(group.id)})
-        html = response.json()['html']
-        self.assertEqual(response.json()['count'], POLL_MAX_MESSAGES)
-        self.assertNotIn('group-0', html)
-        self.assertIn(f'group-{POLL_MAX_MESSAGES + 4}', html)
-        self.assertNotIn(str(created[0].id), html)
+        data = response.json()
+        self.assertNotIn('html', data)
+        contents = [message['content'] for message in data['messages']]
+        self.assertEqual(data['count'], POLL_MAX_MESSAGES)
+        self.assertNotIn('group-0', contents)
+        self.assertIn(f'group-{POLL_MAX_MESSAGES + 4}', contents)
+        self.assertNotIn(str(created[0].id), [m['id'] for m in data['messages']])
 
     def test_client_does_not_append_history_older_than_cursor(self):
         source = (ROOT / 'static' / 'js' / 'chat-common.js').read_text(encoding='utf-8')
-        self.assertIn('window.filterHtmlAfterCursor', source)
+        self.assertIn('window.filterMessagesAfterCursor', source)
         messages = (ROOT / 'static' / 'js' / 'chat-messages.js').read_text(encoding='utf-8')
-        self.assertIn('filterHtmlAfterCursor(html, pollState.cursor)', messages)
+        self.assertIn('filterMessagesAfterCursor(', messages)
+        self.assertIn('pollState.cursor', messages)
 
 
 class UnreadUniquenessTests(TestCase):

@@ -2,9 +2,11 @@ from django.http import Http404, JsonResponse
 from django.shortcuts import render, redirect
 from django.contrib.auth.decorators import login_required
 from django.db.models import Q
-from django.template.loader import render_to_string
 
 from chat.models import DirectConversation
+from chat.serializers import (
+    serialize_chat_list, serialize_message,
+)
 from chat.utils.peers import visible_direct_peer
 from chat.utils.history import (
     build_earlier_url, load_direct_page, parse_before,
@@ -73,13 +75,11 @@ def main_chat(request):
         earlier_url = build_earlier_url(request, messages, has_earlier)
 
         if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-            html = render_to_string('parts/message_list.html', {
-                'messages': messages,
-                'user': request.user,
-                'request': request,
-            })
             return JsonResponse({
-                'html': html,
+                'messages': [
+                    serialize_message(message, user)
+                    for message in messages
+                ],
                 'has_earlier': has_earlier,
                 'earlier_url': earlier_url,
             })
@@ -100,14 +100,10 @@ def main_chat(request):
 
 @login_required
 def chat_list_api(request):
-    active_chat_id = request.GET.get('active_user_id', '')
+    active_chat_id = (
+        request.GET.get('active_user_id') or request.GET.get('user_id') or '')
     chats = build_chat_list(request.user)
-    html = render_to_string('parts/chat_list.html', {
-        'chats': chats,
-        'active_chat_id': active_chat_id,
-        'request': request,
-    }, request=request)
     return JsonResponse({
-        'html': html,
+        'chats': serialize_chat_list(chats, active_chat_id),
         'unread_total': sum(chat['unread_count'] for chat in chats),
     })

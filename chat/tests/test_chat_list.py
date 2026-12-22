@@ -58,8 +58,13 @@ class PrivateChatListTests(TestCase):
         response = self.client.get(
             reverse('api_chat_list'), {'active_user_id': self.older.id})
         data = response.json()
-        self.assertIn(f'data-chat-user="{self.older.id}"', data['html'])
-        self.assertIn('active', data['html'])
+        self.assertNotIn('html', data)
+        chats = {chat['user']['id']: chat for chat in data['chats']}
+        self.assertIn(self.older.id, chats)
+        self.assertTrue(chats[self.older.id]['is_active'])
+        self.assertFalse(chats[self.newer.id]['is_active'])
+        self.assertEqual(chats[self.older.id]['unread_count'], 3)
+        self.assertEqual(chats[self.older.id]['preview'], 'старое')
         self.assertEqual(data['unread_total'], 4)
 
     def test_preview_queries_do_not_grow_with_each_chat(self):

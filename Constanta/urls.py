@@ -4,6 +4,9 @@ from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib.sitemaps.views import sitemap
+from django.urls import re_path
+from api import views as api_views
+from api import internal_views as internal_api_views
 from Constanta.views import media_file, robots_txt, llms_txt, StaticViewSitemap
 from django.contrib.auth.views import LoginView
 from users.ratelimit.admin_login import admin_login_rate_limit
@@ -21,7 +24,11 @@ urlpatterns = [
         path('', admin.site.urls),
     ])),
     path(f'{settings.MEDIA_URL.strip("/")}/<path:path>', media_file, name='media_file'),
+    path('internal/ws-auth/', internal_api_views.ws_auth, name='internal_ws_auth'),
     path('', include('users.urls')),
+    path('', include('api.urls')),
+    re_path(r'^api/v1/?$', api_views.api_not_found, name='api_root_not_found'),
+    re_path(r'^openapi/v1/?$', api_views.api_not_found, name='openapi_root_not_found'),
     path('', include('chat.urls')),
     path('tasks/', include('tasks.urls')),
 ]

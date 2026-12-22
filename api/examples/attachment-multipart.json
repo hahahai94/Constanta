@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "POST",
+    "url": "/api/v1/messages/",
+    "headers": {
+      "Content-Type": "multipart/form-data",
+      "Authorization": "Bearer ctd_ExampleSecretTokenValueDoNotUseInProduction"
+    },
+    "fields": {
+      "conversation_key": "group:1b5c4f08-b576-4e98-826c-de8f0a1b2c3d",
+      "content": "Скриншот ошибки",
+      "client_key": "upload-20261220-0001"
+    },
+    "files": {
+      "attachment": "screenshot.png"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body_excerpt": {
+      "message_id": "2c6d5a19-c687-4f08-a576-e7989826cde8",
+      "message": {
+        "attachment": {
+          "type": "image",
+          "url": "/api/v1/attachments/2c6d5a19-c687-4f08-a576-e7989826cde8/",
+          "download_url": "/api/v1/attachments/2c6d5a19-c687-4f08-a576-e7989826cde8/",
+          "inline_url": "/api/v1/attachments/2c6d5a19-c687-4f08-a576-e7989826cde8/?inline=1",
+          "thumb_url": "/api/v1/attachments/2c6d5a19-c687-4f08-a576-e7989826cde8/?inline=1&thumb=1",
+          "original_name": "screenshot.png",
+          "name": "upload.png",
+          "size": 12345
+        }
+      }
+    }
+  }
+}

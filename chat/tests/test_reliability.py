@@ -54,10 +54,13 @@ class SameTimestampHistoryTests(TestCase):
             {'user_id': self.peer.id, 'before': format_poll_cursor(newer)},
             HTTP_X_REQUESTED_WITH='XMLHttpRequest',
         )
-        html = response.json()['html']
-        self.assertIn(str(earlier.id), html)
-        self.assertNotIn(str(newer.id), html)
-        self.assertIn('strictly-older', html)
+        data = response.json()
+        self.assertNotIn('html', data)
+        ids = [message['id'] for message in data['messages']]
+        contents = [message['content'] for message in data['messages']]
+        self.assertIn(str(earlier.id), ids)
+        self.assertNotIn(str(newer.id), ids)
+        self.assertIn('strictly-older', contents)
 
     def test_time_only_before_still_returns_older_messages(self):
         earlier, newer = self._pair()
@@ -83,9 +86,11 @@ class SameTimestampHistoryTests(TestCase):
             {'before': format_poll_cursor(newer)},
             HTTP_X_REQUESTED_WITH='XMLHttpRequest',
         )
-        html = response.json()['html']
-        self.assertIn(str(earlier.id), html)
-        self.assertNotIn(str(newer.id), html)
+        data = response.json()
+        self.assertNotIn('html', data)
+        ids = [message['id'] for message in data['messages']]
+        self.assertIn(str(earlier.id), ids)
+        self.assertNotIn(str(newer.id), ids)
 
 
 class ChannelCursorTests(TestCase):
@@ -113,8 +118,9 @@ class ChannelCursorTests(TestCase):
             {'before': first.context['earlier_before']},
             HTTP_X_REQUESTED_WITH='XMLHttpRequest',
         )
-        second_ids = set(re.findall(
-            r'data-message-id="([^"]+)"', second.json()['html']))
+        second_data = second.json()
+        self.assertNotIn('html', second_data)
+        second_ids = {post['id'] for post in second_data['posts']}
         self.assertTrue(second_ids)
         self.assertFalse(first_ids & second_ids)
 
@@ -202,10 +208,10 @@ class SendFailureTests(TestCase):
         self.peer = User.objects.create_user(username='send_peer', password='456')
         self.client.login(username='send_rel', password='123')
 
-    def test_render_failure_still_returns_saved_message_id(self):
+    def test_serialization_failure_still_returns_saved_message_id(self):
         with mock.patch(
-            'django.template.loader.render_to_string',
-            side_effect=RuntimeError('template'),
+            'chat.views.api.serialize_message',
+            side_effect=RuntimeError('serialize'),
         ):
             response = self.client.post('/api/send/', {
                 'user_id': self.peer.id, 'content': 'сохранено',
@@ -213,7 +219,8 @@ class SendFailureTests(TestCase):
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertEqual(data['status'], 'ok')
-        self.assertEqual(data['html'], '')
+        self.assertNotIn('html', data)
+        self.assertIsNone(data['message'])
         self.assertTrue(Message.objects.filter(id=data['message_id'], content='сохранено').exists())
 
     def test_delete_rolls_back_when_counter_update_fails(self):

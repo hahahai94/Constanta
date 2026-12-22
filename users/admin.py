@@ -6,7 +6,7 @@ from django.utils import timezone
 from django.utils.html import format_html
 from Constanta.csv_export import export_to_csv
 from users.audit import log_admin_action
-from users.models import BannedIP, AdminLog, Notification
+from users.models import BannedIP, AdminLog, DeviceToken, Notification
 
 User = get_user_model()
 
@@ -19,8 +19,8 @@ class UltimateUserAdmin(BaseUserAdmin):
     # POST выдать себе суперпользователя.
     PRIVILEGED_FIELDS = ('is_superuser', 'groups', 'user_permissions')
 
-    list_display = ('username', 'nick', 'email', 'is_active', 'is_banned', 'is_staff', 'is_superuser', 'last_seen', 'avatar_preview')
-    list_filter = ('is_active', 'is_staff', 'is_superuser', 'groups', 'last_login')
+    list_display = ('username', 'nick', 'email', 'is_active', 'is_bot', 'is_banned', 'is_staff', 'is_superuser', 'last_seen', 'avatar_preview')
+    list_filter = ('is_active', 'is_bot', 'is_staff', 'is_superuser', 'groups', 'last_login')
     search_fields = ('username', 'nick', 'email', 'first_name', 'last_name')
     ordering = ('-last_login',)
     # `banned_at` больше не readonly: иначе бан нельзя было выставить даже из
@@ -35,6 +35,7 @@ class UltimateUserAdmin(BaseUserAdmin):
         ('Профиль', {'fields': ('nick', 'avatar', 'bio', 'api_key_prefix')}),
         ('Личные данные', {'fields': ('first_name', 'last_name', 'email')}),
         ('Статус', {'fields': ('is_active', 'is_staff', 'is_superuser', 'groups', 'user_permissions')}),
+        ('Бот', {'fields': ('is_bot', 'bot_owner')}),
         ('Бан', {'fields': ('ban_reason', 'banned_at', 'banned_by')}),
         ('Активность', {'fields': ('last_login', 'last_seen', 'date_joined')}),
     )
@@ -301,6 +302,33 @@ class AdminLogAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+@admin.register(DeviceToken)
+class DeviceTokenAdmin(admin.ModelAdmin):
+    list_display = (
+        'id', 'user', 'name', 'platform', 'token_prefix',
+        'created_at', 'last_used_at', 'expires_at', 'revoked_at',
+    )
+    list_filter = ('platform', 'revoked_at', 'created_at')
+    search_fields = ('user__username', 'name', 'token_prefix')
+    readonly_fields = (
+        'id', 'user', 'name', 'platform', 'token_hash', 'token_prefix',
+        'scopes', 'created_at', 'last_used_at', 'expires_at', 'revoked_at',
+    )
+    ordering = ('-created_at',)
+
+    def has_add_permission(self, request):
+        return False
+
+    @admin.action(description='Отозвать выбранные устройства')
+    def revoke_tokens(self, request, queryset):
+        updated = queryset.filter(revoked_at__isnull=True).update(
+            revoked_at=timezone.now())
+        self.message_user(
+            request, f'Отозвано устройств: {updated}', messages.SUCCESS)
+
+    actions = ['revoke_tokens']
 
 
 @admin.register(Notification)
