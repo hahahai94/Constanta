@@ -24,6 +24,7 @@ type APIError struct {
 	Code    string
 	Message string
 	Details map[string]any
+	Headers map[string][]string
 }
 
 func (e *APIError) Error() string {
@@ -43,6 +44,7 @@ type AuthIdentity struct {
 	Kind        string // device | bot | session
 	TokenHash   string
 	SessionID   string
+	DeviceID    string
 	Scopes      []string
 }
 
