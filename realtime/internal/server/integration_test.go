@@ -429,22 +429,22 @@ func TestWSSubscribeUnsubscribeAndAccess(t *testing.T) {
 		byKey[item["conversation_key"].(string)] = item
 	}
 	wantOK := map[string]bool{
-		"direct:2":         true,
-		"direct:3":         false,
-		"direct:999":       false,
-		"group:" + testUUID1: true,
-		"group:" + testUUID2: false,
-		"group:missing":    false,
-		"bogus:1":          false,
+		"direct:2":             true,
+		"direct:3":             false,
+		"direct:999":           false,
+		"group:" + testUUID1:   true,
+		"group:" + testUUID2:   false,
+		"group:missing":        false,
+		"bogus:1":              false,
 		"channel:" + testUUID1: false,
 		"channel:" + testUUID2: true,
 	}
 	wantErrCode := map[string]string{
-		"direct:3":           "not_found",
-		"direct:999":         "not_found",
-		"group:" + testUUID2: "forbidden",
-		"group:missing":      "invalid_conversation_key",
-		"bogus:1":            "invalid_conversation_key",
+		"direct:3":             "not_found",
+		"direct:999":           "not_found",
+		"group:" + testUUID2:   "forbidden",
+		"group:missing":        "invalid_conversation_key",
+		"bogus:1":              "invalid_conversation_key",
 		"channel:" + testUUID1: "forbidden",
 	}
 	for key, ok := range wantOK {

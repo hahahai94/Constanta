@@ -24,6 +24,7 @@ type APIError struct {
 	Code    string
 	Message string
 	Details map[string]any
+	Headers map[string][]string
 }
 
 func (e *APIError) Error() string {
@@ -43,6 +44,7 @@ type AuthIdentity struct {
 	Kind        string // device | bot | session
 	TokenHash   string
 	SessionID   string
+	DeviceID    string
 	Scopes      []string
 }
 
@@ -222,15 +224,15 @@ func (s *Store) RevalidateIdentity(ctx context.Context, ident *AuthIdentity) *AP
 
 func (s *Store) authDeviceByHash(ctx context.Context, hash string) (*AuthIdentity, *APIError) {
 	var (
-		revokedAt  sql.NullString
-		expiresAt  sql.NullString
-		scopesRaw  sql.NullString
-		bannedAt   sql.NullString
-		userID     int64
-		isActive   int64
-		isBot      int64
-		username   string
-		nick       sql.NullString
+		revokedAt sql.NullString
+		expiresAt sql.NullString
+		scopesRaw sql.NullString
+		bannedAt  sql.NullString
+		userID    int64
+		isActive  int64
+		isBot     int64
+		username  string
+		nick      sql.NullString
 	)
 	err := s.db.QueryRowContext(ctx, `
 		SELECT dt.revoked_at, dt.expires_at, dt.scopes,
@@ -603,19 +605,6 @@ func (s *Store) LatestMessageCursorFor(ctx context.Context, userID int64, conv C
 		return "", err
 	}
 	return formatCursorFromDB(createdAt, idHex)
-}
-
-func formatCursorFromDB(rawTime, idHex string) (string, error) {
-	ts, ok := parseDBTime(rawTime)
-	if !ok {
-		return "", fmt.Errorf("не удалось разобрать created_at: %q", rawTime)
-	}
-	canonical := canonicalUUIDFromHex(idHex)
-	fraction := ""
-	if ts.Nanosecond() != 0 {
-		fraction = ts.Format(".000000")
-	}
-	return ts.UTC().Format("2006-01-02T15:04:05") + fraction + "+00:00|" + canonical, nil
 }
 
 func canonicalUUIDFromHex(raw string) string {

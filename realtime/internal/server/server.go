@@ -40,6 +40,11 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("/ws/v1/", s.handleWS)
 	mux.HandleFunc("/ws/v1", s.handleWS)
 	mux.HandleFunc("/healthz", s.handleHealth)
+	rest := newRestHandler(s.cfg, s.store, s.hub, s.logger)
+	mux.HandleFunc("/api/v1/", rest.ServeHTTP)
+	mux.HandleFunc("/api/v1", rest.ServeHTTP)
+	mux.HandleFunc("/openapi/v1/", rest.ServeHTTP)
+	mux.HandleFunc("/openapi/v1", rest.ServeHTTP)
 	mux.HandleFunc("/", s.handleNotFound)
 	return mux
 }

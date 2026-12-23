@@ -262,11 +262,11 @@ func TestAllowCommand(t *testing.T) {
 
 func TestPeekRequestID(t *testing.T) {
 	cases := map[string]string{
-		`{"type":"ping","request_id":"r-1"}`: "r-1",
-		`{"type":"ping"}`:                    "",
-		`{"type":"ping","request_id":null}`:  "",
-		`{"type":"ping","request_id":12}`:    "",
-		`{bad json`:                          "",
+		`{"type":"ping","request_id":"r-1"}`:               "r-1",
+		`{"type":"ping"}`:                                  "",
+		`{"type":"ping","request_id":null}`:                "",
+		`{"type":"ping","request_id":12}`:                  "",
+		`{bad json`:                                        "",
 		`{"request_id":"` + strings.Repeat("x", 65) + `"}`: "",
 	}
 	for frame, want := range cases {

@@ -11,6 +11,8 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
+const EventsChannel = "constanta:events"
+
 // Hub хранит активные соединения /ws/v1/ и доставляет им события из Redis
 // pub/sub (constanta:events), проверяя подписки и права.
 type Hub struct {

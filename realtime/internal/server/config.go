@@ -31,26 +31,38 @@ type Config struct {
 	SendQueueSize       int
 	ReadLimitBytes      int64
 	TrimmedLogMaxLength int
+	MaxMessageLength    int
+	MediaRoot           string
+	MaxUploadBytes      int64
+	WSEventsEnabled     bool
+	WSEventLogMax       int
+	WSEventLogTTL       int
 }
 
 func LoadConfig() (Config, error) {
 	loadDotEnv()
 
 	cfg := Config{
-		Addr:               envOr("WS_ADDR", "127.0.0.1:8081"),
-		DatabaseURL:        envOr("DATABASE_URL", "sqlite:///db.sqlite3"),
-		RedisURL:           firstEnv("WS_REDIS_URL", "REDIS_URL", "redis://127.0.0.1:6379/0"),
-		DjangoInternalURL:  strings.TrimRight(envOr("DJANGO_INTERNAL_URL", "http://127.0.0.1:8000"), "/"),
-		InternalSecret:     firstEnv("WS_INTERNAL_SECRET", "SECRET_KEY", ""),
-		Heartbeat:          durationOrDefault("WS_HEARTBEAT_SECONDS", 25, time.Second),
-		PongTimeout:        durationOrDefault("WS_PONG_TIMEOUT_SECONDS", 60, time.Second),
-		RevalidateInterval: durationOrDefault("WS_REVALIDATE_SECONDS", 10, time.Second),
-		MaxSubscriptions:   intOrDefault("WS_MAX_SUBSCRIPTIONS", 50),
-		MaxFrameBytes:      int64OrDefault("WS_MAX_FRAME_BYTES", 64*1024),
-		MaxCommandsPerSec:  intOrDefault("WS_MAX_COMMANDS_PER_SECOND", 20),
-		RateLimitHardClose: intOrDefault("WS_RATE_LIMIT_HARD_CLOSE", 50),
-		SendQueueSize:      intOrDefault("WS_SEND_QUEUE", 256),
+		Addr:                envOr("WS_ADDR", "127.0.0.1:8081"),
+		DatabaseURL:         envOr("DATABASE_URL", "sqlite:///db.sqlite3"),
+		RedisURL:            firstEnv("WS_REDIS_URL", "REDIS_URL", "redis://127.0.0.1:6379/0"),
+		DjangoInternalURL:   strings.TrimRight(envOr("DJANGO_INTERNAL_URL", "http://127.0.0.1:8000"), "/"),
+		InternalSecret:      firstEnv("WS_INTERNAL_SECRET", "SECRET_KEY", ""),
+		Heartbeat:           durationOrDefault("WS_HEARTBEAT_SECONDS", 25, time.Second),
+		PongTimeout:         durationOrDefault("WS_PONG_TIMEOUT_SECONDS", 60, time.Second),
+		RevalidateInterval:  durationOrDefault("WS_REVALIDATE_SECONDS", 10, time.Second),
+		MaxSubscriptions:    intOrDefault("WS_MAX_SUBSCRIPTIONS", 50),
+		MaxFrameBytes:       int64OrDefault("WS_MAX_FRAME_BYTES", 64*1024),
+		MaxCommandsPerSec:   intOrDefault("WS_MAX_COMMANDS_PER_SECOND", 20),
+		RateLimitHardClose:  intOrDefault("WS_RATE_LIMIT_HARD_CLOSE", 50),
+		SendQueueSize:       intOrDefault("WS_SEND_QUEUE", 256),
 		TrimmedLogMaxLength: intOrDefault("WS_EVENT_LOG_MAX", 200),
+		MaxMessageLength:    intOrDefault("MAX_MESSAGE_LENGTH", 2000),
+		MediaRoot:           envOr("MEDIA_ROOT", ""),
+		MaxUploadBytes:      int64OrDefault("FILE_UPLOAD_MAX_MEMORY_SIZE", 10*1024*1024),
+		WSEventsEnabled:     boolOrDefault("WS_EVENTS_ENABLED", true),
+		WSEventLogMax:       intOrDefault("WS_EVENT_LOG_MAX", 200),
+		WSEventLogTTL:       intOrDefault("WS_EVENT_LOG_TTL", 86400),
 	}
 	if raw := os.Getenv("WS_ALLOWED_ORIGINS"); strings.TrimSpace(raw) != "" {
 		for _, part := range strings.Split(raw, ",") {
@@ -114,6 +126,21 @@ func int64OrDefault(key string, fallback int64) int64 {
 
 func durationOrDefault(key string, fallback int, unit time.Duration) time.Duration {
 	return time.Duration(intOrDefault(key, fallback)) * unit
+}
+
+func boolOrDefault(key string, fallback bool) bool {
+	raw, ok := os.LookupEnv(key)
+	if !ok || strings.TrimSpace(raw) == "" {
+		return fallback
+	}
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return fallback
+	}
 }
 
 // loadDotEnv ищет .env вверх от текущего каталога (до 4 уровней) и

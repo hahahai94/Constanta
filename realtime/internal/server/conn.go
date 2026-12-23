@@ -39,8 +39,8 @@ type Conn struct {
 	logger *log.Logger
 	ident  *AuthIdentity
 
-	send    chan outbound
-	done    chan struct{}
+	send      chan outbound
+	done      chan struct{}
 	writeDone chan struct{}
 
 	closeOnce   sync.Once
@@ -186,9 +186,9 @@ func (c *Conn) closeWith(code int, reason string) {
 func (c *Conn) start() {
 	connectionID := c.id
 	ready := newEnvelope("session:"+uuid.NewString(), "session.ready", map[string]any{
-		"user_id":          c.ident.UserID,
-		"is_bot":           c.ident.IsBot,
-		"connection_id":    connectionID,
+		"user_id":           c.ident.UserID,
+		"is_bot":            c.ident.IsBot,
+		"connection_id":     connectionID,
 		"heartbeat_seconds": int(c.cfg.Heartbeat / time.Second),
 		"max_subscriptions": c.cfg.MaxSubscriptions,
 	})
