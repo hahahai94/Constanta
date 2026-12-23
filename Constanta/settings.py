@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     'chat.apps.ChatConfig',
     'users.apps.UsersConfig',
     'tasks.apps.TasksConfig',
+    'api.apps.ApiConfig',
 ]
 
 MIDDLEWARE = [
@@ -205,6 +206,15 @@ else:
             'BACKEND': 'channels.layers.InMemoryChannelLayer',
         },
     }
+
+# Realtime v1: Django публикует события в Redis pub/sub, а Go-сервис
+# проверяет подписки/токены и доставляет их клиентам /ws/v1/. В тестах
+# публикация выключена (юнит-тесты включают её точечно с подменой Redis).
+WS_REDIS_URL = env('WS_REDIS_URL', default=REDIS_URL or 'redis://127.0.0.1:6379/0')
+WS_EVENTS_ENABLED = env.bool('WS_EVENTS_ENABLED', default=not TESTING)
+WS_INTERNAL_SECRET = env('WS_INTERNAL_SECRET', default=SECRET_KEY)
+WS_EVENT_LOG_MAX = env.int('WS_EVENT_LOG_MAX', default=200)
+WS_EVENT_LOG_TTL = env.int('WS_EVENT_LOG_TTL', default=86400)
 
 # Тесты не должны создавать и сносить базу приложения. При DATABASE_URL на MySQL
 # прогон шёл бы в test_constanta и требовал право CREATE у прикладного пользователя.

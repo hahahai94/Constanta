@@ -92,6 +92,11 @@ def create_notifications(
     """Пишет уведомления пачкой: один INSERT вместо запроса на человека."""
     from users.models import Notification
 
+    user_list = [user for user in users if user is not None]
+    before_id = (
+        Notification.objects.order_by('-id').values_list('id', flat=True).first()
+        or 0
+    )
     rows = [
         Notification(
             user=user,
@@ -104,11 +109,51 @@ def create_notifications(
                 conversation_key(user) if callable(conversation_key) else conversation_key
             ),
         )
-        for user in users
-        if user is not None
+        for user in user_list
     ]
     if rows:
         Notification.objects.bulk_create(rows, batch_size=500)
+        user_ids = [user.id for user in user_list]
+        transaction.on_commit(
+            lambda ids=user_ids, floor=before_id: _publish_created_notifications(
+                floor, ids,
+            )
+        )
+
+
+def _publish_created_notifications(before_id, user_ids):
+    from users.models import Notification
+
+    try:
+        from chat import realtime_publish
+        notes = list(Notification.objects.filter(
+            id__gt=before_id, user_id__in=user_ids,
+        ))
+        realtime_publish.publish_notifications(notes)
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).warning(
+            'Не удалось опубликовать notification.created', exc_info=True)
+
+
+def _publish_chat_notifications(recipient_ids, conversation_key):
+    from users.models import Notification
+
+    try:
+        from chat import realtime_publish
+        notes = list(Notification.objects.filter(
+            user_id__in=recipient_ids,
+            notification_type='message',
+            is_read=False,
+            conversation_key=conversation_key,
+        ))
+        realtime_publish.publish_notifications(notes)
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).warning(
+            'Не удалось опубликовать notification.created', exc_info=True)
 
 
 def conversation_key_for_message(message, user):
@@ -246,33 +291,38 @@ def notify_message_recipients(message, recipient_ids):
         )
 
     missing = recipient_ids - existing_ids
-    if not missing:
-        return
-
-    rows = [
-        Notification(
-            user_id=recipient_id,
-            notification_type='message',
-            title=title,
-            message=text,
-            url=url,
-            related_message=message,
-            conversation_key=key,
-            unread_count=1,
-            unread_slot='open',
-            created_at=now,
-            updated_at=now,
-        )
-        for recipient_id in missing
-    ]
-    try:
-        with transaction.atomic():
-            Notification.objects.bulk_create(rows, batch_size=500)
-    except IntegrityError:
-        for recipient_id in missing:
-            _claim_message_notification(
-                recipient_id, key, title, url, text, message, now,
+    if missing:
+        rows = [
+            Notification(
+                user_id=recipient_id,
+                notification_type='message',
+                title=title,
+                message=text,
+                url=url,
+                related_message=message,
+                conversation_key=key,
+                unread_count=1,
+                unread_slot='open',
+                created_at=now,
+                updated_at=now,
             )
+            for recipient_id in missing
+        ]
+        try:
+            with transaction.atomic():
+                Notification.objects.bulk_create(rows, batch_size=500)
+        except IntegrityError:
+            for recipient_id in missing:
+                _claim_message_notification(
+                    recipient_id, key, title, url, text, message, now,
+                )
+
+    ids = sorted(recipient_ids)
+    transaction.on_commit(
+        lambda users=ids, conv_key=key: _publish_chat_notifications(
+            users, conv_key,
+        )
+    )
 
 
 def mark_conversation_read(user, conversation_key):

@@ -62,6 +62,16 @@ class User(AbstractUser):
     # не показывая его целиком.
     api_key_hash = models.CharField(max_length=64, unique=True, null=True, blank=True)
     api_key_prefix = models.CharField(max_length=16, blank=True, default='')
+    # Бот — отдельный аккаунт, которым управляет обычный пользователь. Пароль
+    # боту не задаётся, входить в веб-интерфейс он не может (см. backends.py).
+    is_bot = models.BooleanField(default=False)
+    bot_owner = models.ForeignKey(
+        'self',
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name='bots',
+    )
 
     @property
     def is_online(self):
@@ -223,6 +233,39 @@ class Notification(models.Model):
             'group_add': 'fa-folder-plus',
         }
         return icons.get(self.notification_type, 'fa-bell')
+
+
+class DeviceToken(models.Model):
+    """Долгоживущий Bearer-токен одного устройства.
+
+    Секрет показывается один раз при выдаче; в базе хранится только SHA-256
+    хеш и короткий префикс для списка устройств. Отзыв мягкий
+    (``revoked_at``), чтобы можно было показать историю и не терять аудит.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        User, related_name='device_tokens', on_delete=models.CASCADE,
+    )
+    name = models.CharField(max_length=100, blank=True, default='')
+    platform = models.CharField(max_length=32, blank=True, default='')
+    token_hash = models.CharField(max_length=64, unique=True)
+    token_prefix = models.CharField(max_length=20, blank=True, default='')
+    scopes = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'device_tokens'
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['user', 'revoked_at']),
+        ]
+
+    def __str__(self):
+        return f'{self.user.username}: {self.name or self.token_prefix}'
 
 
 class BannedIP(models.Model):

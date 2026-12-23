@@ -151,6 +151,12 @@ def broadcast_message_created(message):
         'type': 'chat.message',
         'message_id': str(message.id),
     })
+    try:
+        from chat import realtime_publish
+        realtime_publish.publish_message_created(message)
+    except Exception:
+        logger.exception(
+            'Failed to publish WS v1 message.created for %s', message.id)
 
 
 def broadcast_message_deleted(message):
@@ -158,3 +164,9 @@ def broadcast_message_deleted(message):
         'type': 'chat.message_deleted',
         'message_id': str(message.id),
     })
+    try:
+        from chat import realtime_publish
+        realtime_publish.publish_message_deleted(message)
+    except Exception:
+        logger.exception(
+            'Failed to publish WS v1 message.deleted for %s', message.id)

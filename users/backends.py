@@ -12,4 +12,8 @@ class CustomAuthBackend(ModelBackend):
     """
 
     def user_can_authenticate(self, user):
-        return bool(user.is_active and getattr(user, 'banned_at', None) is None)
+        return bool(
+            user.is_active
+            and getattr(user, 'banned_at', None) is None
+            and not getattr(user, 'is_bot', False)
+        )
