@@ -866,35 +866,25 @@ func TestWSLimitsAndOversize(t *testing.T) {
 }
 
 func TestWSCookieAuthAndOrigin(t *testing.T) {
-	var fakeDjango *httptest.Server
-	fakeDjango = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path != "/internal/ws-auth/" ||
-			r.Header.Get("X-Internal-Token") != "test-secret" {
-			w.WriteHeader(http.StatusForbidden)
-			_, _ = w.Write([]byte(`{"error":{"code":"forbidden","message":"bad internal"}}`))
-			return
-		}
-		var body struct {
-			SessionID string `json:"sessionid"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		switch body.SessionID {
-		case "good-session":
-			_, _ = w.Write([]byte(`{"user_id":1,"display_name":"Alice","is_bot":false}`))
-		case "bot-session":
-			_, _ = w.Write([]byte(`{"user_id":5,"display_name":"Bot","is_bot":true}`))
-		default:
-			w.WriteHeader(http.StatusUnauthorized)
-			_, _ = w.Write([]byte(`{"error":{"code":"unauthorized","message":"bad session"}}`))
-		}
-	}))
-	t.Cleanup(fakeDjango.Close)
-
 	store := openTestStore(t)
+	secret := "test-secret"
+	for _, stmt := range []string{
+		`UPDATE users SET password = 'hash1' WHERE id = 1`,
+		`UPDATE users SET password = 'hash5' WHERE id = 5`,
+	} {
+		if _, err := store.db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now().UTC()
+	insertTestSession(t, store, "good-session", map[string]any{
+		"_auth_user_id": 1, "_auth_user_hash": djangoSessionAuthHash("hash1", secret),
+	}, secret, now.Add(time.Hour))
+	insertTestSession(t, store, "bot-session", map[string]any{
+		"_auth_user_id": 5, "_auth_user_hash": djangoSessionAuthHash("hash5", secret),
+	}, secret, now.Add(time.Hour))
 	srv, _ := startWSServer(t, store, func(cfg *Config) {
-		cfg.DjangoInternalURL = fakeDjango.URL
-		cfg.InternalSecret = "test-secret"
+		cfg.DjangoSecretKey = secret
 	})
 	host := strings.TrimPrefix(srv.URL, "http://")
 	origin := "http://" + host

@@ -37,6 +37,12 @@ type Config struct {
 	WSEventsEnabled     bool
 	WSEventLogMax       int
 	WSEventLogTTL       int
+	UseXForwardedFor    bool
+	TrustedProxies      []string
+	DjangoSecretKey     string
+	RateLimitRedisURL   string
+	RateLimitKeyPrefix  string
+	MigrateOnStart      bool
 }
 
 func LoadConfig() (Config, error) {
@@ -63,6 +69,24 @@ func LoadConfig() (Config, error) {
 		WSEventsEnabled:     boolOrDefault("WS_EVENTS_ENABLED", true),
 		WSEventLogMax:       intOrDefault("WS_EVENT_LOG_MAX", 200),
 		WSEventLogTTL:       intOrDefault("WS_EVENT_LOG_TTL", 86400),
+		UseXForwardedFor:    boolOrDefault("USE_X_FORWARDED_FOR", false),
+		DjangoSecretKey:     firstEnv("DJANGO_SECRET_KEY", "SECRET_KEY", ""),
+		RateLimitKeyPrefix:  envOr("RATE_LIMIT_KEY_PREFIX", ":1:ratelimit:"),
+		MigrateOnStart:      boolOrDefault("MIGRATE_ON_START", false),
+	}
+	// Общий с Django кэш лимитов: при django_redis берём CACHE_LOCATION;
+	// явный RATE_LIMIT_REDIS_URL имеет приоритет.
+	if explicit := strings.TrimSpace(os.Getenv("RATE_LIMIT_REDIS_URL")); explicit != "" {
+		cfg.RateLimitRedisURL = explicit
+	} else if strings.Contains(strings.ToLower(os.Getenv("CACHE_BACKEND")), "redis") {
+		cfg.RateLimitRedisURL = strings.TrimSpace(os.Getenv("CACHE_LOCATION"))
+	}
+	if raw := os.Getenv("TRUSTED_PROXIES"); strings.TrimSpace(raw) != "" {
+		for _, part := range strings.Split(raw, ",") {
+			if proxy := strings.TrimSpace(part); proxy != "" {
+				cfg.TrustedProxies = append(cfg.TrustedProxies, proxy)
+			}
+		}
 	}
 	if raw := os.Getenv("WS_ALLOWED_ORIGINS"); strings.TrimSpace(raw) != "" {
 		for _, part := range strings.Split(raw, ",") {

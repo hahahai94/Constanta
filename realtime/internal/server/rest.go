@@ -6,10 +6,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"mime"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -442,7 +444,7 @@ func newRestHandler(cfg Config, store *Store, hub *Hub, logger *log.Logger) *res
 		hub:     hub,
 		client:  client,
 		logger:  logger,
-		limiter: newRateLimiter(),
+		limiter: newRateLimiterWithConfig(cfg, logger),
 	}
 }
 
@@ -476,9 +478,36 @@ const (
 	routeMessageDelete
 	routeNotificationsPoll
 	routeNotificationsReadAll
+	routeAuthLogin
+	routeAuthLogout
+	routeDevices
+	routeDeviceDelete
+	routeBots
+	routeBotDetail
+	routeBotRotateKey
+	routeAttachments
+	routeGroups
+	routeGroupDetail
+	routeGroupAvatar
+	routeGroupMembers
+	routeGroupMembersAdd
+	routeGroupMemberDetail
+	routeChannels
+	routeChannelDetail
+	routeChannelAvatar
+	routeChannelJoin
+	routeChannelLeave
+	routeChannelInviteRegenerate
+	routeChannelJoinByInvite
+	routeChannelMembers
+	routeChannelPosts
 )
 
-func (h *restHandler) matchNative(method, path string) (nativeRoute, string, string) {
+// matchNativePath разбирает путь без привязки к методу: метод проверяется
+// после аутентификации, как в api.decorators.api_endpoint. Для неизвестного
+// пути под /api/v1/ или /openapi/v1/ base непустой, found=false — вызывающий
+// отдаёт нативный JSON 404 без прокси в Django.
+func (h *restHandler) matchNativePath(path string) (nativeRoute, string, string, []string, bool) {
 	var base, rel string
 	switch {
 	case strings.HasPrefix(path, "/api/v1/"):
@@ -488,35 +517,186 @@ func (h *restHandler) matchNative(method, path string) (nativeRoute, string, str
 		base = "/openapi/v1"
 		rel = strings.TrimPrefix(path, "/openapi/v1")
 	default:
-		return routeNone, "", ""
+		return routeNone, "", "", nil, false
 	}
-	switch {
-	case method == http.MethodGet && rel == "/me/":
-		return routeMe, base, ""
-	case method == http.MethodGet && rel == "/users/":
-		return routeUsers, base, ""
-	case method == http.MethodGet && rel == "/conversations/":
-		return routeConversations, base, ""
-	case method == http.MethodPost && rel == "/messages/":
-		return routeMessagesCreate, base, ""
-	case method == http.MethodGet && rel == "/messages/sync/":
-		return routeMessagesSync, base, ""
-	case method == http.MethodGet && rel == "/messages/history/":
-		return routeMessagesHistory, base, ""
-	case method == http.MethodGet && rel == "/notifications/poll/":
-		return routeNotificationsPoll, base, ""
-	case method == http.MethodPost && rel == "/notifications/read-all/":
-		return routeNotificationsReadAll, base, ""
-	case method == http.MethodDelete && strings.HasPrefix(rel, "/messages/") && strings.HasSuffix(rel, "/"):
-		idPart := strings.TrimSuffix(strings.TrimPrefix(rel, "/messages/"), "/")
-		if uuidRouteRE.MatchString(idPart) {
-			return routeMessageDelete, base, idPart
+	openAPI := base == "/openapi/v1"
+	onlyAPI := !openAPI
+	get := []string{http.MethodGet}
+	post := []string{http.MethodPost}
+	getPost := []string{http.MethodGet, http.MethodPost}
+	del := []string{http.MethodDelete}
+	getPatchDelete := []string{http.MethodGet, http.MethodPatch, http.MethodDelete}
+	patchDelete := []string{http.MethodPatch, http.MethodDelete}
+
+	switch rel {
+	case "/me/":
+		return routeMe, base, "", get, true
+	case "/users/":
+		return routeUsers, base, "", get, true
+	case "/conversations/":
+		return routeConversations, base, "", get, true
+	case "/messages/":
+		return routeMessagesCreate, base, "", post, true
+	case "/messages/sync/":
+		return routeMessagesSync, base, "", get, true
+	case "/messages/history/":
+		return routeMessagesHistory, base, "", get, true
+	case "/notifications/poll/":
+		return routeNotificationsPoll, base, "", get, true
+	case "/notifications/read-all/":
+		return routeNotificationsReadAll, base, "", post, true
+	case "/auth/login/":
+		if onlyAPI {
+			return routeAuthLogin, base, "", post, true
+		}
+	case "/auth/logout/":
+		if onlyAPI {
+			return routeAuthLogout, base, "", post, true
+		}
+	case "/me/devices/":
+		if onlyAPI {
+			return routeDevices, base, "", getPost, true
+		}
+	case "/me/bots/":
+		if onlyAPI {
+			return routeBots, base, "", getPost, true
+		}
+	case "/groups/":
+		if onlyAPI {
+			return routeGroups, base, "", getPost, true
+		}
+	case "/channels/":
+		if onlyAPI {
+			return routeChannels, base, "", getPost, true
 		}
 	}
-	return routeNone, "", ""
+	if strings.HasPrefix(rel, "/messages/") && strings.HasSuffix(rel, "/") {
+		idPart := strings.TrimSuffix(strings.TrimPrefix(rel, "/messages/"), "/")
+		if uuidRouteRE.MatchString(idPart) {
+			return routeMessageDelete, base, idPart, del, true
+		}
+	}
+	if strings.HasPrefix(rel, "/attachments/") && strings.HasSuffix(rel, "/") {
+		idPart := strings.TrimSuffix(strings.TrimPrefix(rel, "/attachments/"), "/")
+		if uuidRouteRE.MatchString(idPart) {
+			return routeAttachments, base, idPart, get, true
+		}
+	}
+	if onlyAPI {
+		if strings.HasPrefix(rel, "/me/devices/") && strings.HasSuffix(rel, "/") {
+			idPart := strings.TrimSuffix(strings.TrimPrefix(rel, "/me/devices/"), "/")
+			if uuidRouteRE.MatchString(idPart) {
+				return routeDeviceDelete, base, idPart, del, true
+			}
+		}
+		if strings.HasPrefix(rel, "/me/bots/") && strings.HasSuffix(rel, "/rotate-key/") {
+			idPart := strings.TrimSuffix(strings.TrimPrefix(rel, "/me/bots/"), "/rotate-key/")
+			if idPart != "" && strings.Trim(idPart, "0123456789") == "" {
+				return routeBotRotateKey, base, idPart, post, true
+			}
+		}
+		if strings.HasPrefix(rel, "/me/bots/") && strings.HasSuffix(rel, "/") {
+			idPart := strings.TrimSuffix(strings.TrimPrefix(rel, "/me/bots/"), "/")
+			if idPart != "" && strings.Trim(idPart, "0123456789") == "" {
+				return routeBotDetail, base, idPart, getPatchDelete, true
+			}
+		}
+		if strings.HasPrefix(rel, "/groups/") && strings.HasSuffix(rel, "/") {
+			if strings.HasSuffix(rel, "/avatar/") {
+				idPart := strings.TrimSuffix(strings.TrimPrefix(rel, "/groups/"), "/avatar/")
+				if uuidRouteRE.MatchString(idPart) {
+					return routeGroupAvatar, base, idPart, post, true
+				}
+			}
+			if strings.HasSuffix(rel, "/members/add/") {
+				idPart := strings.TrimSuffix(strings.TrimPrefix(rel, "/groups/"), "/members/add/")
+				if uuidRouteRE.MatchString(idPart) {
+					return routeGroupMembersAdd, base, idPart, post, true
+				}
+			}
+			if strings.HasSuffix(rel, "/members/") {
+				idPart := strings.TrimSuffix(strings.TrimPrefix(rel, "/groups/"), "/members/")
+				if uuidRouteRE.MatchString(idPart) {
+					return routeGroupMembers, base, idPart, get, true
+				}
+			}
+			idPart := strings.TrimSuffix(strings.TrimPrefix(rel, "/groups/"), "/")
+			if uuidRouteRE.MatchString(idPart) {
+				return routeGroupDetail, base, idPart, getPatchDelete, true
+			}
+		}
+		if strings.HasPrefix(rel, "/groups/") && strings.Contains(rel, "/members/") {
+			parts := strings.Split(strings.Trim(rel, "/"), "/")
+			if len(parts) == 4 && parts[0] == "groups" && parts[2] == "members" &&
+				uuidRouteRE.MatchString(parts[1]) && parts[3] != "" &&
+				strings.Trim(parts[3], "0123456789") == "" {
+				return routeGroupMemberDetail, base, parts[1] + "|" + parts[3], patchDelete, true
+			}
+		}
+		if strings.HasPrefix(rel, "/channels/invites/") && strings.HasSuffix(rel, "/join/") {
+			idPart := strings.TrimSuffix(strings.TrimPrefix(rel, "/channels/invites/"), "/join/")
+			if uuidRouteRE.MatchString(idPart) {
+				return routeChannelJoinByInvite, base, idPart, post, true
+			}
+		}
+		if strings.HasPrefix(rel, "/channels/") && strings.HasSuffix(rel, "/") {
+			if strings.HasSuffix(rel, "/avatar/") {
+				idPart := strings.TrimSuffix(strings.TrimPrefix(rel, "/channels/"), "/avatar/")
+				if uuidRouteRE.MatchString(idPart) {
+					return routeChannelAvatar, base, idPart, post, true
+				}
+			}
+			if strings.HasSuffix(rel, "/members/") {
+				idPart := strings.TrimSuffix(strings.TrimPrefix(rel, "/channels/"), "/members/")
+				if uuidRouteRE.MatchString(idPart) {
+					return routeChannelMembers, base, idPart, get, true
+				}
+			}
+			if strings.HasSuffix(rel, "/join/") {
+				idPart := strings.TrimSuffix(strings.TrimPrefix(rel, "/channels/"), "/join/")
+				if uuidRouteRE.MatchString(idPart) {
+					return routeChannelJoin, base, idPart, post, true
+				}
+			}
+			if strings.HasSuffix(rel, "/leave/") {
+				idPart := strings.TrimSuffix(strings.TrimPrefix(rel, "/channels/"), "/leave/")
+				if uuidRouteRE.MatchString(idPart) {
+					return routeChannelLeave, base, idPart, post, true
+				}
+			}
+			if strings.HasSuffix(rel, "/invite/regenerate/") {
+				idPart := strings.TrimSuffix(strings.TrimPrefix(rel, "/channels/"), "/invite/regenerate/")
+				if uuidRouteRE.MatchString(idPart) {
+					return routeChannelInviteRegenerate, base, idPart, post, true
+				}
+			}
+		}
+	}
+	if strings.HasPrefix(rel, "/channels/") && strings.HasSuffix(rel, "/posts/") {
+		idPart := strings.TrimSuffix(strings.TrimPrefix(rel, "/channels/"), "/posts/")
+		if uuidRouteRE.MatchString(idPart) {
+			return routeChannelPosts, base, idPart, post, true
+		}
+	}
+	if onlyAPI && strings.HasPrefix(rel, "/channels/") && strings.HasSuffix(rel, "/") {
+		idPart := strings.TrimSuffix(strings.TrimPrefix(rel, "/channels/"), "/")
+		if uuidRouteRE.MatchString(idPart) {
+			return routeChannelDetail, base, idPart, getPatchDelete, true
+		}
+	}
+	return routeNone, base, "", nil, false
 }
 
-func routeScope(route nativeRoute) string {
+func (h *restHandler) matchNative(method, path string) (nativeRoute, string, string) {
+	route, base, param, allowed, found := h.matchNativePath(path)
+	if !found || !containsString(allowed, method) {
+		return routeNone, base, ""
+	}
+	return route, base, param
+}
+
+func routeScope(route nativeRoute, method string) string {
+	_ = method
 	switch route {
 	case routeMe, routeUsers:
 		return "profile:read"
@@ -526,18 +706,101 @@ func routeScope(route nativeRoute) string {
 		return "messages:write"
 	case routeNotificationsPoll, routeNotificationsReadAll:
 		return "notifications:read"
+	case routeAuthLogout:
+		return ""
+	case routeDevices, routeDeviceDelete:
+		return "devices:manage"
+	case routeBots, routeBotDetail, routeBotRotateKey:
+		return "bots:manage"
+	case routeAttachments:
+		return "messages:read"
+	case routeGroups, routeGroupDetail, routeChannels, routeChannelDetail:
+		return ""
+	case routeGroupMembers:
+		return "groups:read"
+	case routeGroupAvatar, routeGroupMembersAdd, routeGroupMemberDetail:
+		return "groups:manage"
+	case routeChannelMembers:
+		return "channels:read"
+	case routeChannelAvatar, routeChannelJoin, routeChannelLeave,
+		routeChannelInviteRegenerate, routeChannelJoinByInvite:
+		return "channels:manage"
+	case routeChannelPosts:
+		return "messages:write"
 	default:
 		return ""
 	}
 }
 
+// routeActionScope — scope-проверка внутри вьюхи Django (_require_scope)
+// для ручек групп/каналов, у которых декоратор объявляет scopes=[].
+func routeActionScope(route nativeRoute, method string) string {
+	switch route {
+	case routeGroups, routeGroupDetail:
+		if method == http.MethodGet {
+			return "groups:read"
+		}
+		return "groups:manage"
+	case routeChannels, routeChannelDetail:
+		if method == http.MethodGet {
+			return "channels:read"
+		}
+		return "channels:manage"
+	default:
+		return ""
+	}
+}
+
+func writeInsufficientScope(w http.ResponseWriter, scope string) {
+	writeRESTError(w, restError(http.StatusForbidden, "insufficient_scope",
+		"Недостаточно прав у токена",
+		map[string]any{"required_scopes": []string{scope}}, nil))
+}
+
+func writeMethodNotAllowed(w http.ResponseWriter, method string, allowed []string) {
+	writeRESTError(w, restError(http.StatusMethodNotAllowed, "method_not_allowed",
+		fmt.Sprintf("Метод %s не поддерживается", method),
+		map[string]any{"allowed": allowed},
+		map[string][]string{"Allow": {strings.Join(allowed, ", ")}}))
+}
+
 func (h *restHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	route, base, param := h.matchNative(r.Method, r.URL.Path)
-	if route == routeNone {
+	route, base, param, allowed, found := h.matchNativePath(r.URL.Path)
+	if !found {
+		if base != "" {
+			writeRESTError(w, restError(http.StatusNotFound, "not_found",
+				"Раздел API не найден", map[string]any{}, nil))
+			return
+		}
 		h.proxyToDjango(w, r)
 		return
 	}
-	identity, err := h.authenticateRequest(r, base, routeScope(route))
+	now := time.Now().UTC()
+	if route == routeAuthLogin {
+		if !containsString(allowed, r.Method) {
+			writeMethodNotAllowed(w, r.Method, allowed)
+			return
+		}
+		clientIP := h.clientIP(r)
+		if clientIP == "" {
+			clientIP = "unknown"
+		}
+		limiterKey := "auth_login:ip:" + clientIP
+		if h.limiter != nil && !h.limiter.allow(limiterKey, 20, 300*time.Second, now) {
+			retryAfter := 300
+			headers := map[string][]string{"Retry-After": {strconv.Itoa(retryAfter)}}
+			writeRESTError(w, restError(http.StatusTooManyRequests, "rate_limited",
+				"Слишком много запросов. Попробуйте позже.",
+				map[string]any{"retry_after_seconds": retryAfter}, headers))
+			return
+		}
+		ctx := &restContext{request: r, basePath: base, now: now.Truncate(time.Microsecond)}
+		if herr := h.handleAuthLogin(w, ctx); herr != nil {
+			h.writeHandlerError(w, r, herr)
+		}
+		return
+	}
+	identity, err := h.authenticateRequest(r, base, routeScope(route, r.Method))
 	if err != nil {
 		if errors.Is(err, sql.ErrConnDone) || errors.Is(err, sql.ErrTxDone) {
 			h.logger.Printf("rest auth db error: %v", err)
@@ -553,9 +816,13 @@ func (h *restHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeRESTError(w, restError(http.StatusInternalServerError, "internal_error", "Внутренняя ошибка сервера", nil, nil))
 		return
 	}
+	if !containsString(allowed, r.Method) {
+		writeMethodNotAllowed(w, r.Method, allowed)
+		return
+	}
 	if key, limit, period, ok := restRateLimitRule(route, base); ok && h.limiter != nil {
 		limiterKey := key + ":user:" + strconv.FormatInt(identity.UserID, 10)
-		if !h.limiter.allow(limiterKey, limit, period, time.Now().UTC()) {
+		if !h.limiter.allow(limiterKey, limit, period, now) {
 			retryAfter := int(period / time.Second)
 			headers := map[string][]string{"Retry-After": {strconv.Itoa(retryAfter)}}
 			writeRESTError(w, restError(http.StatusTooManyRequests, "rate_limited",
@@ -564,11 +831,16 @@ func (h *restHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if scope := routeActionScope(route, r.Method); scope != "" && !identity.IsBot &&
+		!containsString(identity.Scopes, scope) {
+		writeInsufficientScope(w, scope)
+		return
+	}
 	ctx := &restContext{
 		request:  r,
 		identity: identity,
 		basePath: base,
-		now:      time.Now().UTC().Truncate(time.Microsecond),
+		now:      now.Truncate(time.Microsecond),
 		param:    param,
 	}
 	var herr error
@@ -591,16 +863,129 @@ func (h *restHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		herr = h.handlePollNotifications(w, ctx)
 	case routeNotificationsReadAll:
 		herr = h.handleReadAllNotifications(w, ctx)
+	case routeAuthLogout:
+		herr = h.handleAuthLogout(w, ctx)
+	case routeDevices:
+		herr = h.handleDevices(w, ctx)
+	case routeDeviceDelete:
+		herr = h.handleDeviceDelete(w, ctx)
+	case routeBots:
+		herr = h.handleBots(w, ctx)
+	case routeBotDetail:
+		herr = h.handleBotDetail(w, ctx)
+	case routeBotRotateKey:
+		herr = h.handleBotRotateKey(w, ctx)
+	case routeAttachments:
+		herr = h.handleAttachment(w, ctx)
+	case routeGroups:
+		herr = h.handleGroups(w, ctx)
+	case routeGroupDetail:
+		herr = h.handleGroupDetail(w, ctx)
+	case routeGroupAvatar:
+		herr = h.handleGroupAvatar(w, ctx)
+	case routeGroupMembers:
+		herr = h.handleGroupMembers(w, ctx)
+	case routeGroupMembersAdd:
+		herr = h.handleGroupMembersAdd(w, ctx)
+	case routeGroupMemberDetail:
+		herr = h.handleGroupMemberDetail(w, ctx)
+	case routeChannels:
+		herr = h.handleChannels(w, ctx)
+	case routeChannelDetail:
+		herr = h.handleChannelDetail(w, ctx)
+	case routeChannelAvatar:
+		herr = h.handleChannelAvatar(w, ctx)
+	case routeChannelJoin:
+		herr = h.handleChannelJoin(w, ctx)
+	case routeChannelLeave:
+		herr = h.handleChannelLeave(w, ctx)
+	case routeChannelInviteRegenerate:
+		herr = h.handleChannelInviteRegenerate(w, ctx)
+	case routeChannelJoinByInvite:
+		herr = h.handleChannelJoinByInvite(w, ctx)
+	case routeChannelMembers:
+		herr = h.handleChannelMembers(w, ctx)
+	case routeChannelPosts:
+		herr = h.handleChannelPost(w, ctx)
 	}
 	if herr != nil {
-		var apiErr *APIError
-		if errors.As(herr, &apiErr) {
-			writeRESTError(w, apiErr)
-			return
-		}
-		h.logger.Printf("rest %s %s failed: %v", r.Method, r.URL.Path, herr)
-		writeRESTError(w, restError(http.StatusInternalServerError, "internal_error", "Внутренняя ошибка сервера", nil, nil))
+		h.writeHandlerError(w, r, herr)
 	}
+}
+
+func (h *restHandler) writeHandlerError(w http.ResponseWriter, r *http.Request, herr error) {
+	var apiErr *APIError
+	if errors.As(herr, &apiErr) {
+		writeRESTError(w, apiErr)
+		return
+	}
+	h.logger.Printf("rest %s %s failed: %v", r.Method, r.URL.Path, herr)
+	writeRESTError(w, restError(http.StatusInternalServerError, "internal_error", "Внутренняя ошибка сервера", nil, nil))
+}
+
+// clientIP повторяет users.utils.get_client_ip: адрес сокета либо, при
+// USE_X_FORWARDED_FOR и запросе от доверенного прокси, первый недоверенный
+// адрес из X-Forwarded-For справа налево.
+func (h *restHandler) clientIP(r *http.Request) string {
+	remote := r.RemoteAddr
+	if host, _, err := net.SplitHostPort(remote); err == nil {
+		remote = host
+	}
+	remote = canonicalIP(remote)
+	if remote == "" {
+		remote = strings.TrimSpace(r.RemoteAddr)
+	}
+	if !h.cfg.UseXForwardedFor || remote == "" {
+		return remote
+	}
+	trusted := false
+	for _, proxy := range h.cfg.TrustedProxies {
+		if canonicalIP(proxy) == remote || proxy == remote {
+			trusted = true
+			break
+		}
+	}
+	if !trusted {
+		return remote
+	}
+	forwarded := r.Header.Get("X-Forwarded-For")
+	if forwarded == "" {
+		return remote
+	}
+	hops := strings.Split(forwarded, ",")
+	for i := len(hops) - 1; i >= 0; i-- {
+		hop := canonicalIP(strings.TrimSpace(hops[i]))
+		if hop == "" {
+			continue
+		}
+		isTrusted := false
+		for _, proxy := range h.cfg.TrustedProxies {
+			if canonicalIP(proxy) == hop || proxy == hop {
+				isTrusted = true
+				break
+			}
+		}
+		if isTrusted {
+			continue
+		}
+		return hop
+	}
+	return remote
+}
+
+func canonicalIP(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	parsed := net.ParseIP(raw)
+	if parsed == nil {
+		return ""
+	}
+	if v4 := parsed.To4(); v4 != nil {
+		return v4.String()
+	}
+	return parsed.String()
 }
 
 type restContext struct {

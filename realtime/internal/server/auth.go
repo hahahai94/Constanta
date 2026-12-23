@@ -1,33 +1,22 @@
 package server
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 )
 
 const wsSubprotocolV1 = "constanta.v1"
 
 type Authenticator struct {
-	store      *Store
-	cfg        Config
-	httpClient *http.Client
+	store *Store
+	cfg   Config
 }
 
 func NewAuthenticator(store *Store, cfg Config) *Authenticator {
-	return &Authenticator{
-		store: store,
-		cfg:   cfg,
-		httpClient: &http.Client{
-			Timeout: 4 * time.Second,
-		},
-	}
+	return &Authenticator{store: store, cfg: cfg}
 }
 
 type credentials struct {
@@ -113,63 +102,10 @@ func (a *Authenticator) Authenticate(ctx context.Context, creds credentials) (*A
 	return nil, apiErr(401, "unauthorized", "Требуется Bearer-токен или сессия")
 }
 
-// authSession проверяет cookie Django-сессии через внутреннюю ручку
-// Django (/internal/ws-auth/): владение сессией и метка пароля остаются
-// в Django.
+// authSession проверяет cookie Django-сессии локально по django_session
+// и users, без обращения к Django /internal/ws-auth/.
 func (a *Authenticator) authSession(ctx context.Context, sessionKey string) (*AuthIdentity, *APIError) {
-	if strings.TrimSpace(a.cfg.InternalSecret) == "" {
-		return nil, apiErr(503, "internal_error", "Внутренняя авторизация не настроена")
-	}
-	body, _ := json.Marshal(map[string]string{"sessionid": sessionKey})
-	url := a.cfg.DjangoInternalURL + "/internal/ws-auth/"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
-	if err != nil {
-		return nil, apiErr(503, "internal_error", "Не удалось проверить сессию")
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Internal-Token", a.cfg.InternalSecret)
-	resp, err := a.httpClient.Do(req)
-	if err != nil {
-		return nil, apiErr(503, "internal_error", "Сервер авторизации недоступен")
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
-	if resp.StatusCode == http.StatusOK {
-		var payload struct {
-			UserID      int64  `json:"user_id"`
-			DisplayName string `json:"display_name"`
-			IsBot       bool   `json:"is_bot"`
-		}
-		if err := json.Unmarshal(raw, &payload); err != nil || payload.UserID <= 0 || payload.IsBot {
-			return nil, apiErr(401, "unauthorized", "Сессия недействительна")
-		}
-		return &AuthIdentity{
-			UserID:      payload.UserID,
-			IsBot:       payload.IsBot,
-			DisplayName: payload.DisplayName,
-			Kind:        "session",
-			SessionID:   sessionKey,
-			Scopes:      nil,
-		}, nil
-	}
-	if resp.StatusCode == http.StatusUnauthorized {
-		return nil, apiErr(401, "unauthorized", "Сессия недействительна")
-	}
-	if resp.StatusCode == http.StatusForbidden {
-		return nil, apiErr(403, "forbidden", "Аккаунт отключён или заблокирован")
-	}
-	var generic struct {
-		Error struct {
-			Code    string `json:"code"`
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	if json.Unmarshal(raw, &generic) == nil && generic.Error.Code != "" {
-		if resp.StatusCode >= 400 && resp.StatusCode < 600 {
-			return nil, apiErr(resp.StatusCode, generic.Error.Code, generic.Error.Message)
-		}
-	}
-	return nil, apiErr(503, "internal_error", "Не удалось проверить сессию")
+	return a.authSessionLocal(ctx, sessionKey)
 }
 
 func (a *Authenticator) Revalidate(ctx context.Context, ident *AuthIdentity) *APIError {

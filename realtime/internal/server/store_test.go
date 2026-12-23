@@ -17,7 +17,13 @@ CREATE TABLE users (
 	banned_at TEXT NULL,
 	is_bot INTEGER NOT NULL DEFAULT 0,
 	api_key_hash TEXT NULL,
-	api_key_prefix TEXT NOT NULL DEFAULT ''
+	api_key_prefix TEXT NOT NULL DEFAULT '',
+	password TEXT NOT NULL DEFAULT '!'
+);
+CREATE TABLE django_session (
+	session_key TEXT NOT NULL PRIMARY KEY,
+	session_data TEXT NOT NULL,
+	expire_date TEXT NOT NULL
 );
 CREATE TABLE device_tokens (
 	id TEXT PRIMARY KEY,

@@ -8,14 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
-	gomysql "github.com/go-sql-driver/mysql"
 	"github.com/google/uuid"
-	_ "modernc.org/sqlite"
+
+	dbpkg "constanta/realtime/internal/db"
 )
 
 // APIError — ошибка в формате контракта (используется и для HTTP/WS).
@@ -54,28 +53,11 @@ type Store struct {
 }
 
 func OpenStore(databaseURL string) (*Store, error) {
-	driver, dsn, err := buildDSN(databaseURL)
+	db, driver, err := dbpkg.Open(databaseURL)
 	if err != nil {
 		return nil, err
 	}
-	db, err := sql.Open(driver, dsn)
-	if err != nil {
-		return nil, fmt.Errorf("открытие БД: %w", err)
-	}
-	db.SetMaxOpenConns(8)
-	db.SetMaxIdleConns(4)
-	db.SetConnMaxLifetime(5 * time.Minute)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := db.PingContext(ctx); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("подключение к БД: %w", err)
-	}
-	store := &Store{db: db, driver: driver}
-	if driver == "sqlite" {
-		_, _ = db.ExecContext(ctx, "PRAGMA busy_timeout = 5000")
-	}
-	return store, nil
+	return &Store{db: db, driver: driver}, nil
 }
 
 func (s *Store) Ping(ctx context.Context) error {
@@ -92,62 +74,10 @@ func (s *Store) Close() error {
 	return s.db.Close()
 }
 
+// buildDSN оставлен обёрткой для тестов пакета: основная реализация в
+// internal/db, чтобы CLI миграций и сервер строили одинаковый DSN.
 func buildDSN(raw string) (string, string, error) {
-	raw = strings.TrimSpace(raw)
-	switch {
-	case strings.HasPrefix(raw, "sqlite:///"):
-		path := strings.TrimPrefix(raw, "sqlite:///")
-		if queryIdx := strings.Index(path, "?"); queryIdx >= 0 {
-			path = path[:queryIdx]
-		}
-		if path == "" {
-			return "", "", errors.New("пустой путь SQLite в DATABASE_URL")
-		}
-		if path == ":memory:" {
-			return "sqlite", ":memory:", nil
-		}
-		dsn := "file:" + filepathSlash(path) +
-			"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)"
-		return "sqlite", dsn, nil
-	case strings.HasPrefix(raw, "sqlite:"):
-		return "", "", fmt.Errorf("неподдерживаемый SQLite URL: %s", raw)
-	case strings.HasPrefix(raw, "mysql://"), strings.HasPrefix(raw, "mysql+pymysql://"):
-		normalized := strings.Replace(raw, "mysql+pymysql://", "mysql://", 1)
-		parsed, err := url.Parse(normalized)
-		if err != nil {
-			return "", "", fmt.Errorf("разбор DATABASE_URL: %w", err)
-		}
-		password, _ := parsed.User.Password()
-		host := parsed.Host
-		if !strings.Contains(host, ":") {
-			host += ":3306"
-		}
-		cfg := gomysql.NewConfig()
-		cfg.User = parsed.User.Username()
-		cfg.Passwd = password
-		cfg.Net = "tcp"
-		cfg.Addr = host
-		cfg.DBName = strings.TrimPrefix(parsed.Path, "/")
-		cfg.Params = map[string]string{"charset": "utf8mb4"}
-		cfg.Loc = time.UTC
-		cfg.ParseTime = false
-		cfg.Timeout = 5 * time.Second
-		cfg.ReadTimeout = 10 * time.Second
-		cfg.WriteTimeout = 10 * time.Second
-		return "mysql", cfg.FormatDSN(), nil
-	default:
-		return "", "", fmt.Errorf(
-			"неподдерживаемая БД в DATABASE_URL (поддерживаются sqlite:/// и mysql://)")
-	}
-}
-
-func filepathSlash(path string) string {
-	path = strings.ReplaceAll(path, "\\", "/")
-	if len(path) >= 2 && path[1] == ':' {
-		// Windows-диск: SQLite понимает file:///C:/...
-		return "/" + path
-	}
-	return path
+	return dbpkg.BuildDSN(raw)
 }
 
 func hashToken(raw string) string {

@@ -6,7 +6,9 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
+	dbpkg "constanta/realtime/internal/db"
 	"constanta/realtime/internal/server"
 )
 
@@ -15,6 +17,14 @@ func main() {
 	cfg, err := server.LoadConfig()
 	if err != nil {
 		logger.Fatalf("config: %v", err)
+	}
+	if cfg.MigrateOnStart {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		_, err := dbpkg.ApplyURL(ctx, cfg.DatabaseURL, dbpkg.Options{Logger: logger})
+		cancel()
+		if err != nil {
+			logger.Fatalf("migrate: %v", err)
+		}
 	}
 	store, err := server.OpenStore(cfg.DatabaseURL)
 	if err != nil {

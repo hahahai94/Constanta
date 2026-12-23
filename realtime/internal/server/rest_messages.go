@@ -416,14 +416,22 @@ func (h *restHandler) insertMessageTx(tx *sql.Tx, in sendMessageInput) (*sendMes
 }
 
 func (h *restHandler) handleSendMessage(w http.ResponseWriter, ctx *restContext) error {
+	return h.handleSendMessageWithConversation(w, ctx, "")
+}
+
+func (h *restHandler) handleSendMessageWithConversation(w http.ResponseWriter, ctx *restContext, forcedConversationKey string) error {
 	payload, err := parsePayload(ctx.request, true, h.cfg.MaxUploadBytes)
 	if err != nil {
 		return err
 	}
-	rawConversation, hasConversation := payload.Fields["conversation_key"]
-	conversationRaw, isString := rawConversation.(string)
-	if !hasConversation || !isString || strings.TrimSpace(conversationRaw) == "" {
-		return validationErr("Поле conversation_key обязательно", "conversation_key")
+	conversationRaw := forcedConversationKey
+	if conversationRaw == "" {
+		rawConversation, hasConversation := payload.Fields["conversation_key"]
+		value, isString := rawConversation.(string)
+		if !hasConversation || !isString || strings.TrimSpace(value) == "" {
+			return validationErr("Поле conversation_key обязательно", "conversation_key")
+		}
+		conversationRaw = value
 	}
 	conv, err := h.resolveConversation(ctx.request.Context(), ctx.userID(), conversationRaw, true)
 	if err != nil {

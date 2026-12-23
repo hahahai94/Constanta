@@ -141,7 +141,8 @@ STORAGES = {
 
 AUTH_USER_MODEL = 'users.User'
 MEDIA_URL = '/media/'
-MEDIA_ROOT = BASE_DIR / 'media'
+# Shared with the Go service (attachments and previews live in one tree).
+MEDIA_ROOT = Path(env('MEDIA_ROOT', default=str(BASE_DIR / 'media')))
 
 FILE_UPLOAD_MAX_MEMORY_SIZE = env.int('FILE_UPLOAD_MAX_MEMORY_SIZE', default=10 * 1024 * 1024)
 FILE_UPLOAD_HANDLERS = [

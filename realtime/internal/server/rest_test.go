@@ -34,6 +34,23 @@ type restTestEnv struct {
 
 func newRESTTestEnv(t *testing.T) *restTestEnv {
 	t.Helper()
+	store := prepareRESTTestStore(t)
+	mediaRoot := t.TempDir()
+	cfg := Config{
+		MediaRoot:        mediaRoot,
+		MaxMessageLength: 2000,
+		MaxUploadBytes:   10 * 1024 * 1024,
+		WSEventsEnabled:  false,
+	}
+	handler := newRestHandler(cfg, store, nil, log.New(io.Discard, "", 0))
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+	return &restTestEnv{store: store, server: srv, mediaRoot: mediaRoot}
+}
+
+// prepareRESTTestStore creates the schema/data expected by REST handlers.
+func prepareRESTTestStore(t *testing.T) *Store {
+	t.Helper()
 	store := openTestStore(t)
 	exec := func(query string, args ...any) {
 		t.Helper()
@@ -47,6 +64,16 @@ func newRESTTestEnv(t *testing.T) *restTestEnv {
 		`ALTER TABLE users ADD COLUMN last_seen TEXT NULL`,
 		`ALTER TABLE users ADD COLUMN date_joined TEXT NOT NULL DEFAULT '2026-12-20 08:00:00'`,
 		`ALTER TABLE users ADD COLUMN bot_owner_id INTEGER NULL`,
+		`ALTER TABLE users ADD COLUMN first_name TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE users ADD COLUMN last_name TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE users ADD COLUMN is_staff INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE users ADD COLUMN is_superuser INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE users ADD COLUMN last_login TEXT NULL`,
+		`ALTER TABLE users ADD COLUMN ban_reason TEXT NOT NULL DEFAULT 'Нарушение правил'`,
+		`ALTER TABLE users ADD COLUMN banned_by_id INTEGER NULL`,
+		`UPDATE users SET password = 'pbkdf2_sha256$260000$salt123$Cb4c4R0WYL7AlL1ZHklpAZ3i92a+PINHHeASy+1hjWs='
+			WHERE id = 1`,
 		`CREATE TABLE direct_conversations (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			last_at TEXT NOT NULL,
@@ -66,22 +93,12 @@ func newRESTTestEnv(t *testing.T) *restTestEnv {
 		`DELETE FROM messages`,
 		`DELETE FROM notifications`,
 		`UPDATE device_tokens
-			SET scopes = '["profile:read","messages:read","messages:write","notifications:read"]'
+			SET scopes = '["profile:read","devices:manage","bots:manage","messages:read","messages:write","notifications:read","groups:read","groups:manage","channels:read","channels:manage"]'
 			WHERE id IN ('d1', 'd5', 'd6')`,
 	} {
 		exec(stmt)
 	}
-	mediaRoot := t.TempDir()
-	cfg := Config{
-		MediaRoot:        mediaRoot,
-		MaxMessageLength: 2000,
-		MaxUploadBytes:   10 * 1024 * 1024,
-		WSEventsEnabled:  false,
-	}
-	handler := newRestHandler(cfg, store, nil, log.New(io.Discard, "", 0))
-	srv := httptest.NewServer(handler)
-	t.Cleanup(srv.Close)
-	return &restTestEnv{store: store, server: srv, mediaRoot: mediaRoot}
+	return store
 }
 
 func restCheckResponse(t *testing.T, resp *http.Response) map[string]any {
@@ -662,6 +679,11 @@ func TestRESTRateLimiterWindowAndRules(t *testing.T) {
 		routeMe, routeUsers, routeConversations, routeMessagesCreate,
 		routeMessagesSync, routeMessagesHistory, routeMessageDelete,
 		routeNotificationsPoll, routeNotificationsReadAll,
+		routeGroups, routeGroupDetail, routeGroupAvatar, routeGroupMembers,
+		routeGroupMembersAdd, routeGroupMemberDetail, routeChannels,
+		routeChannelDetail, routeChannelAvatar, routeChannelJoin,
+		routeChannelLeave, routeChannelInviteRegenerate, routeChannelJoinByInvite,
+		routeChannelMembers, routeChannelPosts,
 	} {
 		for _, basePath := range []string{"/api/v1", "/openapi/v1"} {
 			key, limit, period, ok := restRateLimitRule(route, basePath)
