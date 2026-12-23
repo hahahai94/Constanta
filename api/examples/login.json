@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "POST",
+    "url": "/api/v1/auth/login/",
+    "headers": {"Content-Type": "application/json"},
+    "body": {
+      "username": "alice",
+      "password": "secret",
+      "device_name": "Laptop",
+      "platform": "desktop",
+      "scopes": ["profile:read", "messages:read", "messages:write"],
+      "expires_in_days": 90
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "token": "ctd_ExampleSecretTokenValueDoNotUseInProduction",
+      "token_type": "Bearer",
+      "scopes": ["profile:read", "messages:read", "messages:write"],
+      "expires_at": "2027-03-20T10:15:00.000000Z",
+      "device": {
+        "id": "64640349-1b5c-4f08-b576-e7989826cde8",
+        "name": "Laptop",
+        "platform": "desktop",
+        "token_prefix": "ctd_ExampleS",
+        "scopes": ["profile:read", "messages:read", "messages:write"],
+        "created_at": "2026-12-20T10:15:00.000000Z",
+        "last_used_at": "2026-12-20T10:15:00.000000Z",
+        "expires_at": "2027-03-20T10:15:00.000000Z",
+        "revoked_at": null,
+        "is_current": true
+      },
+      "user": {
+        "id": 1,
+        "username": "alice",
+        "display_name": "Alice",
+        "nick": "Alice",
+        "avatar_url": "",
+        "bio": "",
+        "is_bot": false,
+        "bot_owner_id": null,
+        "is_online": true,
+        "last_seen": "2026-12-20T10:15:00.000000Z",
+        "created_at": "2026-12-01T08:00:00.000000Z"
+      }
+    }
+  }
+}

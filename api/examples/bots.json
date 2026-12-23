@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "POST",
+    "url": "/api/v1/me/bots/",
+    "headers": {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer ctd_ExampleSecretTokenValueDoNotUseInProduction"
+    },
+    "body": {
+      "username": "helper_bot",
+      "display_name": "Helper",
+      "bio": "Отвечает на заявки с сайта"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "bot": {
+        "id": 42,
+        "username": "helper_bot",
+        "display_name": "Helper",
+        "nick": "Helper",
+        "avatar_url": "",
+        "is_bot": true,
+        "is_active": true,
+        "bot_owner_id": 1,
+        "api_key_prefix": "ct_ExamplePrefix",
+        "has_api_key": true,
+        "created_at": "2026-12-20T10:20:00.000000Z"
+      },
+      "api_key": "ct_ExampleBotSecretShownOnce"
+    }
+  },
+  "bot_usage": {
+    "method": "POST",
+    "url": "/openapi/v1/messages/",
+    "headers": {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer ct_ExampleBotSecretShownOnce"
+    },
+    "body": {
+      "conversation_key": "direct:1",
+      "content": "Заявка №123 принята",
+      "client_key": "bot-reply-000123"
+    }
+  }
+}
