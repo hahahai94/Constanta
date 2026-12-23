@@ -254,14 +254,10 @@
             updateJumpButton();
         };
 
-        function insertMessagesCounting(html) {
-            if (!container || !html) return 0;
+        function insertMessagesCounting(messages) {
+            if (!container || !Array.isArray(messages) || !messages.length) return 0;
             const before = container.querySelectorAll('[data-message-id]').length;
-            if (window.appendUniqueMessages) {
-                window.appendUniqueMessages(container, html);
-            } else {
-                container.insertAdjacentHTML('beforeend', html);
-            }
+            window.appendUniqueMessages(container, messages);
             const after = container.querySelectorAll('[data-message-id]').length;
             return Math.max(0, after - before);
         }
@@ -502,12 +498,8 @@
                     }
 
                     function showAccepted(data) {
-                        if (data.html) {
-                            if (window.appendUniqueMessages) {
-                                window.appendUniqueMessages(container, data.html);
-                            } else if (container) {
-                                container.insertAdjacentHTML('beforeend', data.html);
-                            }
+                        if (data.message && container) {
+                            window.appendUniqueMessages(container, [data.message]);
                         }
                         const state = config.pollStateName
                             ? window[config.pollStateName]
@@ -520,7 +512,7 @@
                             config.onServerData(data);
                         }
                         clearComposer();
-                        if (!data.html && window.doPoll) window.doPoll(true);
+                        if (!data.message && window.doPoll) window.doPoll(true);
                     }
 
                     function finishSend() {
@@ -618,9 +610,9 @@
                             container.clientHeight + 50
                         : false;
                     let added = 0;
-                    if (container && payload.html) {
+                    if (container && payload.message) {
                         removeEmptyState();
-                        added = insertMessagesCounting(payload.html);
+                        added = insertMessagesCounting([payload.message]);
                     }
                     if (window.advanceCursor && payload.cursor) {
                         window.advanceCursor(pollState, payload.cursor);
@@ -726,14 +718,16 @@
                                 ? container.scrollHeight - container.scrollTop <=
                                     container.clientHeight + 50
                                 : false;
-                            let html = data.html;
-                            if (window.filterHtmlAfterCursor) {
-                                html = window.filterHtmlAfterCursor(html, pollState.cursor);
+                            let messages = Array.isArray(data.messages)
+                                ? data.messages : [];
+                            if (window.filterMessagesAfterCursor) {
+                                messages = window.filterMessagesAfterCursor(
+                                    messages, pollState.cursor);
                             }
                             let added = 0;
-                            if (container && html) {
+                            if (container && messages.length) {
                                 removeEmptyState();
-                                added = insertMessagesCounting(html);
+                                added = insertMessagesCounting(messages);
                             }
                             if (window.advanceCursor) {
                                 window.advanceCursor(pollState, data.cursor);

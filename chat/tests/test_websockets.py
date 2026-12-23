@@ -281,7 +281,8 @@ class DirectChatWebSocketTests(WebSocketTestMixin, TransactionTestCase):
                     self.assertEqual(event['sender_id'], self.sender.id)
                     self.assertEqual(event['preview'], 'Hello via WS')
                     self.assertEqual(event['cursor'], data['cursor'])
-                    self.assertIn('Hello via WS', event['html'])
+                    self.assertNotIn('html', event)
+                    self.assertEqual(event['message']['content'], 'Hello via WS')
 
                 self.assertEqual(sender_event['peer_id'], self.receiver.id)
                 self.assertEqual(receiver_event['peer_id'], self.sender.id)
@@ -290,10 +291,11 @@ class DirectChatWebSocketTests(WebSocketTestMixin, TransactionTestCase):
                 self.assertEqual(
                     receiver_event['conversation_key'], f'direct:{self.sender.id}')
 
-                self.assertIn('message-own', sender_event['html'])
-                self.assertIn('delete-btn', sender_event['html'])
-                self.assertIn('message-other', receiver_event['html'])
-                self.assertNotIn('delete-btn', receiver_event['html'])
+                self.assertTrue(sender_event['message']['is_own'])
+                self.assertTrue(sender_event['message']['can_delete'])
+                self.assertFalse(receiver_event['message']['is_own'])
+                self.assertFalse(receiver_event['message']['can_delete'])
+                self.assertFalse(sender_event['message']['show_sender'])
 
                 self.assertTrue(await outsider_ws.receive_nothing(timeout=0.2))
             finally:
@@ -510,10 +512,18 @@ class GroupChatWebSocketTests(WebSocketTestMixin, TransactionTestCase):
                 self.assertEqual(member_event['type'], 'message.created')
                 self.assertEqual(
                     owner_event['conversation_key'], f'group:{self.group.id}')
-                self.assertIn('message-own', owner_event['html'])
-                self.assertIn('message-other', member_event['html'])
-                self.assertIn('group_sender', member_event['html'])
-                self.assertIn('Group update', member_event['html'])
+                self.assertNotIn('html', owner_event)
+                self.assertNotIn('html', member_event)
+                self.assertTrue(owner_event['message']['is_own'])
+                self.assertFalse(member_event['message']['is_own'])
+                self.assertEqual(
+                    member_event['message']['sender']['username'],
+                    'group_sender',
+                )
+                self.assertEqual(
+                    member_event['message']['content'], 'Group update')
+                self.assertTrue(member_event['message']['show_sender'])
+                self.assertFalse(owner_event['message']['show_sender'])
 
                 # После исключения из группы сообщение уже не доставляется.
                 self.assertTrue(await removed_ws.receive_nothing(timeout=0.2))
@@ -635,8 +645,9 @@ class ChannelWebSocketTests(WebSocketTestMixin, TransactionTestCase):
                     event['conversation_key'], f'channel:{self.channel.id}')
                 self.assertEqual(event['preview'], 'Channel update')
                 self.assertEqual(event['cursor'], response.json()['cursor'])
-                self.assertIn('post-card', event['html'])
-                self.assertIn('Channel update', event['html'])
+                self.assertNotIn('html', event)
+                self.assertEqual(event['message']['kind'], 'channel')
+                self.assertEqual(event['message']['content'], 'Channel update')
             finally:
                 await self.disconnect_ws(subscriber_ws)
 

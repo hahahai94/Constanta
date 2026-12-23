@@ -520,9 +520,11 @@ class PollAPITests(TestCase):
 
         response = self.client.get('/api/poll/', {'after': cursor, 'user_id': self.b.id})
         data = json.loads(response.content)
+        self.assertNotIn('html', data)
         self.assertEqual(data['count'], 1)
-        self.assertIn('second', data['html'])
-        self.assertNotIn('first', data['html'])
+        contents = [message['content'] for message in data['messages']]
+        self.assertIn('second', contents)
+        self.assertNotIn('first', contents)
         self.assertEqual(parse_datetime(data['cursor'].split('|')[0]), m2.created_at)
         self.assertEqual(data['cursor'].split('|')[1], str(m2.id))
 
@@ -536,9 +538,11 @@ class PollAPITests(TestCase):
 
         response = self.client.get('/api/poll/', {'after': cursor, 'group_id': group.id})
         data = json.loads(response.content)
+        self.assertNotIn('html', data)
         self.assertEqual(data['count'], 2)
-        self.assertIn('g2', data['html'])
-        self.assertIn('g3', data['html'])
+        contents = [message['content'] for message in data['messages']]
+        self.assertIn('g2', contents)
+        self.assertIn('g3', contents)
         self.assertEqual(parse_datetime(data['cursor'].split('|')[0]), m3.created_at)
 
     def test_poll_same_timestamp_uses_id_tiebreaker(self):
@@ -555,9 +559,11 @@ class PollAPITests(TestCase):
         response = self.client.get(
             '/api/poll/', {'after': cursor, 'channel_id': channel.id})
         data = json.loads(response.content)
+        self.assertNotIn('html', data)
         self.assertEqual(data['count'], 1)
-        self.assertIn(str(second.id), data['html'])
-        self.assertNotIn(str(first.id), data['html'])
+        ids = [message['id'] for message in data['messages']]
+        self.assertIn(str(second.id), ids)
+        self.assertNotIn(str(first.id), ids)
 
     def test_poll_channel_no_duplicates(self):
         channel = Channel.objects.create(name='PollChannel', owner=self.a)
@@ -568,11 +574,13 @@ class PollAPITests(TestCase):
 
         response = self.client.get('/api/poll/', {'after': cursor, 'channel_id': channel.id})
         data = json.loads(response.content)
+        self.assertNotIn('html', data)
         self.assertEqual(data['count'], 1)
         # сверяем по идентификаторам: короткие строки вроде 'c1' встречаются
         # внутри случайных UUID и делают проверку по подстроке флаки
-        self.assertIn(str(m2.id), data['html'])
-        self.assertNotIn(str(m1.id), data['html'])
+        ids = [message['id'] for message in data['messages']]
+        self.assertIn(str(m2.id), ids)
+        self.assertNotIn(str(m1.id), ids)
         self.assertEqual(parse_datetime(data['cursor'].split('|')[0]), m2.created_at)
 
         second = self.client.get('/api/poll/', {'after': data['cursor'], 'channel_id': channel.id})
@@ -633,8 +641,10 @@ class PollAPITests(TestCase):
         self._create_posts(channel, 2)
 
         response = self.client.get('/api/poll/', {'channel_id': channel.id})
-        html = json.loads(response.content)['html']
-        self.assertLess(html.index('post 0'), html.index('post 1'))
+        data = json.loads(response.content)
+        self.assertNotIn('html', data)
+        contents = [message['content'] for message in data['messages']]
+        self.assertLess(contents.index('post 0'), contents.index('post 1'))
 
     def test_public_channel_poll_works_without_subscription(self):
         channel = Channel.objects.create(name='Open', owner=self.a)
@@ -642,7 +652,12 @@ class PollAPITests(TestCase):
         self.client.login(username='poll_b', password='123')
         response = self.client.get('/api/poll/', {'channel_id': channel.id})
         self.assertEqual(response.status_code, 200)
-        self.assertIn('видно без подписки', json.loads(response.content)['html'])
+        data = json.loads(response.content)
+        self.assertNotIn('html', data)
+        self.assertIn(
+            'видно без подписки',
+            [message['content'] for message in data['messages']],
+        )
         self.assertFalse(ChannelMember.objects.filter(channel=channel, user=self.b).exists())
 
     def test_private_channel_poll_requires_subscription(self):

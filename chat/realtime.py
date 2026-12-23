@@ -1,19 +1,18 @@
-"""WebSocket-слой чатов: имена групп, рендер событий и рассылка.
+"""WebSocket-слой чатов: имена групп, JSON-события и рассылка.
 
 Сообщения создаются и удаляются обычными HTTP-эндпоинтами. После изменения
 слой channels получает только идентификатор сообщения, а каждый consumer
-сам загружает его из БД, проверяет права и рендерит HTML под конкретного
-получателя. Так шаблоны остаются единым источником разметки, а персональные
-данные (стиль своего сообщения, кнопка удаления, упоминания) не утекают
-другим участникам.
+сам загружает его из БД, проверяет права и сериализует JSON под конкретного
+получателя. Так персональные данные (своё сообщение, кнопка удаления,
+упоминания) не утекают другим участникам, а HTML в события не попадает.
 """
 
 import logging
 
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
-from django.template.loader import render_to_string
 
+from chat.serializers import rewrite_attachment_urls, serialize_message
 from chat.utils.cursors import format_poll_cursor
 
 logger = logging.getLogger(__name__)
@@ -59,41 +58,41 @@ def message_belongs_to_user(message, user):
     return message.sender_id == user.id or message.receiver_id == user.id
 
 
-def render_message_html(message, user):
-    """Рендерит одно сообщение/пост так, как его должен видеть ``user``."""
+def serialize_message_for_user(message, user, base_path=None):
+    """Сериализует одно сообщение/пост так, как его должен видеть ``user``.
+
+    ``base_path`` (например, ``/api/v1``) переписывает ссылки вложений на
+    версионированный API; без него остаются legacy-ссылки ``/download/...``.
+    """
     if message.group_id is not None:
         from chat.models import Group, GroupMember
         from chat.utils.group_permissions import (
-            group_permissions_for_user, annotate_message_deletions,
+            annotate_message_deletions,
+            group_permissions_for_user,
         )
 
-        template_name = 'parts/group_message_list.html'
         membership = getattr(message, '_viewer_membership', None)
         if membership is None:
             membership = GroupMember.objects.filter(
                 group_id=message.group_id, user=user).first()
         group = message.group if message.group_id else None
         if group is None:
-            group = Group.objects.filter(id=message.group_id).only('owner_id').first()
+            group = Group.objects.filter(
+                id=message.group_id).only('owner_id').first()
         perms = group_permissions_for_user(
             user, message.group_id, membership=membership,
             owner_id=group.owner_id if group else None,
         )
-        messages = annotate_message_deletions(
-            [message], user, group,
-            actor_membership=membership, actor_perms=perms,
-        ) if group else [message]
-        context = {
-            'messages': messages,
-            'user': user,
-        }
-    elif message.channel_id is not None:
-        template_name = 'parts/channel_post_list.html'
-        context = {'posts': [message], 'user': user}
-    else:
-        template_name = 'parts/message_list.html'
-        context = {'messages': [message], 'user': user}
-    return render_to_string(template_name, context)
+        if group:
+            annotate_message_deletions(
+                [message], user, group,
+                actor_membership=membership, actor_perms=perms,
+            )
+    data = serialize_message(message, user)
+    if base_path:
+        data['attachment'] = rewrite_attachment_urls(
+            data.get('attachment'), base_path)
+    return data
 
 
 def build_message_event(message, user):
@@ -114,7 +113,7 @@ def build_message_event(message, user):
         'preview': preview,
         'peer_id': peer_id,
         'sender_id': message.sender_id,
-        'html': render_message_html(message, user),
+        'message': serialize_message_for_user(message, user),
     }
 
 

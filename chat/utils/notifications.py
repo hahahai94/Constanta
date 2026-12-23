@@ -1,7 +1,58 @@
+from collections import OrderedDict
+
 from django.db import transaction
 from django.db.models import F
 from django.urls import reverse
 from django.utils import timezone
+
+
+def notification_groups(notifications):
+    """Группирует уведомления по чату; одна запись на чат со счётчиками."""
+    groups = OrderedDict()
+    for note in notifications:
+        key = note.conversation_key or f'note:{note.id}'
+        group = groups.get(key)
+        if group is None:
+            group = {
+                'id': note.id,
+                'notification_type': note.notification_type,
+                'conversation_key': note.conversation_key,
+                'title': note.title,
+                'message': note.message,
+                'url': note.url,
+                'icon': note.get_icon(),
+                'latest_at': note.updated_at or note.created_at,
+                'message_unread': 0,
+                'event_count': 0,
+                'is_unread': False,
+            }
+            groups[key] = group
+
+        latest_at = note.updated_at or note.created_at
+        if latest_at >= group['latest_at']:
+            group.update({
+                'id': note.id,
+                'notification_type': note.notification_type,
+                'title': note.title,
+                'message': note.message,
+                'url': note.url,
+                'icon': note.get_icon(),
+                'latest_at': latest_at,
+            })
+
+        if not note.is_read:
+            group['is_unread'] = True
+            if note.notification_type == 'message':
+                group['message_unread'] += note.unread_count or 1
+            else:
+                group['event_count'] += 1
+
+    for group in groups.values():
+        group['unread_count'] = max(
+            group['message_unread'], group['event_count'],
+            1 if group['is_unread'] else 0,
+        )
+    return list(groups.values())
 
 
 def create_notification(

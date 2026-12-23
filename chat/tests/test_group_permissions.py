@@ -9,7 +9,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from chat.models import Group, GroupMember, Message
-from chat.realtime import render_message_html
+from chat.realtime import serialize_message_for_user
 from chat.utils.group_permissions import (
     group_permissions_for_user,
     member_action_flags,
@@ -520,36 +520,31 @@ class GroupPermissionUiAndRealtimeTests(TestCase):
         self.client.login(username='ui_member', password='123')
         response = self.client.get('/api/poll/', {'group_id': str(self.group.id)})
         data = response.json()
-        self.assertNotIn(
-            f'data-delete-id="{self.owner_msg.id}"', data['html'])
+        self.assertNotIn('html', data)
+        by_id = {message['id']: message for message in data['messages']}
+        self.assertFalse(by_id[str(self.owner_msg.id)]['can_delete'])
 
         self.admin_gm.permissions = ['delete_messages']
         self.admin_gm.save(update_fields=['permissions'])
         self.client.login(username='ui_admin', password='123')
         response = self.client.get('/api/poll/', {'group_id': str(self.group.id)})
         data = response.json()
-        self.assertIn(
-            f'data-delete-id="{self.member_msg.id}"', data['html'])
-        self.assertNotIn(
-            f'data-delete-id="{self.owner_msg.id}"', data['html'])
+        self.assertNotIn('html', data)
+        by_id = {message['id']: message for message in data['messages']}
+        self.assertTrue(by_id[str(self.member_msg.id)]['can_delete'])
+        self.assertFalse(by_id[str(self.owner_msg.id)]['can_delete'])
 
     def test_websocket_render_respects_delete_rules(self):
         self.admin_gm.permissions = ['delete_messages']
         self.admin_gm.save(update_fields=['permissions'])
         admin = User.objects.get(id=self.admin.id)
         member = User.objects.get(id=self.member.id)
-        self.assertIn(
-            f'data-delete-id="{self.member_msg.id}"',
-            render_message_html(self.member_msg, admin),
-        )
-        self.assertNotIn(
-            f'data-delete-id="{self.owner_msg.id}"',
-            render_message_html(self.owner_msg, admin),
-        )
-        self.assertNotIn(
-            f'data-delete-id="{self.owner_msg.id}"',
-            render_message_html(self.owner_msg, member),
-        )
+        self.assertTrue(
+            serialize_message_for_user(self.member_msg, admin)['can_delete'])
+        self.assertFalse(
+            serialize_message_for_user(self.owner_msg, admin)['can_delete'])
+        self.assertFalse(
+            serialize_message_for_user(self.owner_msg, member)['can_delete'])
 
 
 class MessageTimePositionTests(TestCase):

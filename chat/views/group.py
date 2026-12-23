@@ -6,8 +6,8 @@ from django.core.paginator import Paginator
 from django.conf import settings
 from django.db.models import Count
 from django.http import JsonResponse
-from django.template.loader import render_to_string
 from chat.forms import AddMemberForm
+from chat.serializers import serialize_message
 from chat.models import Group, GroupMember, Message
 from chat.utils import normalize_conversation_name
 from users.ratelimit import html_429, rate_limit
@@ -76,13 +76,11 @@ def group_chat(request, group_id):
     earlier_url = build_earlier_url(request, messages_page, has_earlier)
 
     if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-        html = render_to_string('parts/group_message_list.html', {
-            'messages': messages_page,
-            'user': request.user,
-            'request': request,
-        })
         return JsonResponse({
-            'html': html,
+            'messages': [
+                serialize_message(message, request.user)
+                for message in messages_page
+            ],
             'has_earlier': has_earlier,
             'earlier_url': earlier_url,
         })

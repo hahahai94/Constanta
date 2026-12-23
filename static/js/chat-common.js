@@ -63,37 +63,41 @@
 
     // Вставляет только сообщения, которых ещё нет в DOM. Поллер и ответ на
     // отправку могут принести одно и то же сообщение — раньше из-за этого
-    // появлялись дубликаты.
-    window.appendUniqueMessages = function(container, html, position) {
-        if (!container || !html) return false;
-        const template = document.createElement('template');
-        template.innerHTML = html.trim();
-        const fragment = document.createDocumentFragment();
-        let inserted = false;
-
-        Array.from(template.content.children).forEach(function(node) {
-            const messageId = node.dataset ? node.dataset.messageId : '';
+    // появлялись дубликаты. Данные приходят из JSON, разметку строит
+    // chat-render.js через DOM API.
+    window.appendUniqueMessages = function(container, messages, position) {
+        if (!container || !Array.isArray(messages) || !messages.length) return false;
+        const nodes = [];
+        messages.forEach(function(message) {
+            if (!message) return;
+            const messageId = message.id != null ? String(message.id) : '';
             if (messageId && window.deletedMessageIds &&
-                    window.deletedMessageIds.has(String(messageId))) {
+                    window.deletedMessageIds.has(messageId)) {
                 return;
             }
             if (messageId && container.querySelector(
                     '[data-message-id="' + messageId + '"]')) {
                 return;
             }
-            fragment.appendChild(node);
-            inserted = true;
+            const node = typeof window.renderMessageNode === 'function'
+                ? window.renderMessageNode(message)
+                : null;
+            if (node) nodes.push(node);
         });
 
-        if (!inserted) return false;
+        if (!nodes.length) return false;
         if (position === 'afterbegin') {
             // Канал показывает посты от новых к старым, а API отдаёт их по
             // возрастанию времени. Вставляем по одному через prepend, чтобы
             // при нескольких новых постах самый свежий оказался сверху.
-            Array.from(fragment.children).forEach(function(node) {
+            nodes.forEach(function(node) {
                 container.prepend(node);
             });
         } else {
+            const fragment = document.createDocumentFragment();
+            nodes.forEach(function(node) {
+                fragment.appendChild(node);
+            });
             container.appendChild(fragment);
         }
         if (window.trimMessageWindow) window.trimMessageWindow(container);
@@ -176,29 +180,21 @@
     };
 
     // Опрос без курсора может вернуть хвост чата. Если курсор уже есть,
-    // в конец ленты попадают только сообщения новее него — старая история
+    // в ленту попадают только сообщения новее него — старая история
     // туда не дописывается.
-    window.filterHtmlAfterCursor = function(html, cursor) {
-        if (!html) return '';
-        if (!cursor) return html;
-        const template = document.createElement('template');
-        template.innerHTML = String(html).trim();
-        const kept = [];
-        Array.from(template.content.children).forEach(function(node) {
-            const raw = node.dataset ? node.dataset.cursor : '';
-            if (!raw) {
-                kept.push(node.outerHTML);
-                return;
-            }
-            const nodeCursor = raw.indexOf('|') === -1 && node.dataset.messageId
-                ? raw + '|' + node.dataset.messageId
+    window.filterMessagesAfterCursor = function(messages, cursor) {
+        if (!Array.isArray(messages) || !messages.length) return [];
+        if (!cursor) return messages.slice();
+        return messages.filter(function(message) {
+            if (!message) return false;
+            const raw = message.cursor ? String(message.cursor) : '';
+            if (!raw) return true;
+            const messageCursor = raw.indexOf('|') === -1 && message.id
+                ? raw + '|' + message.id
                 : raw;
-            const comparison = window.compareCursor(nodeCursor, cursor);
-            if (isNaN(comparison) || comparison > 0) {
-                kept.push(node.outerHTML);
-            }
+            const comparison = window.compareCursor(messageCursor, cursor);
+            return isNaN(comparison) || comparison > 0;
         });
-        return kept.join('');
     };
 
     window.newClientRequestKey = function() {

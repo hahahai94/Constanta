@@ -17,11 +17,7 @@ function loadMorePosts() {
     fetch(url.toString(), { headers: {'X-Requested-With': 'XMLHttpRequest'} })
         .then(r => r.json())
         .then(data => {
-            if (window.appendUniqueMessages) {
-                window.appendUniqueMessages(postsContainer, data.html);
-            } else if (postsContainer) {
-                postsContainer.insertAdjacentHTML('beforeend', data.html);
-            }
+            window.appendUniqueMessages(postsContainer, data.posts || []);
             if (data.has_earlier && data.before) {
                 btn.dataset.before = data.before;
                 btn.disabled = false;
@@ -42,14 +38,11 @@ let realtimeSocket = null;
 function appendRealtimePost(payload) {
     if (!payload) return;
     if (payload.type === 'message.created') {
-        if (postsContainer && payload.html) {
+        if (postsContainer && payload.message) {
             const empty = postsContainer.querySelector('p.text-muted');
             if (empty) empty.remove();
-            if (window.appendUniqueMessages) {
-                window.appendUniqueMessages(postsContainer, payload.html, 'afterbegin');
-            } else {
-                postsContainer.insertAdjacentHTML('afterbegin', payload.html);
-            }
+            window.appendUniqueMessages(
+                postsContainer, [payload.message], 'afterbegin');
         }
         if (window.advanceCursor && payload.cursor) {
             window.advanceCursor(pollState, payload.cursor);
@@ -124,17 +117,15 @@ function requestPoll(force) {
                         const empty = postsContainer.querySelector('p.text-muted');
                         if (empty) empty.remove();
                     }
-                    let html = data.html;
-                    if (window.filterHtmlAfterCursor) {
-                        html = window.filterHtmlAfterCursor(html, pollState.cursor);
+                    let messages = Array.isArray(data.messages)
+                        ? data.messages : [];
+                    if (window.filterMessagesAfterCursor) {
+                        messages = window.filterMessagesAfterCursor(
+                            messages, pollState.cursor);
                     }
-                    if (html) {
-                        if (window.appendUniqueMessages) {
-                            window.appendUniqueMessages(
-                                postsContainer, html, 'afterbegin');
-                        } else if (postsContainer) {
-                            postsContainer.insertAdjacentHTML('afterbegin', html);
-                        }
+                    if (messages.length) {
+                        window.appendUniqueMessages(
+                            postsContainer, messages, 'afterbegin');
                     }
                     window.advanceCursor(pollState, data.cursor);
                 }

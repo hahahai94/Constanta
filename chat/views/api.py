@@ -22,6 +22,7 @@ from chat.realtime import (
     broadcast_message_created,
     broadcast_message_deleted,
 )
+from chat.serializers import serialize_channel_post, serialize_message
 from chat.utils import (
     create_notifications, normalize_conversation_name, normalize_description,
     parse_mentions,
@@ -56,26 +57,21 @@ logger = logging.getLogger(__name__)
 User = get_user_model()
 
 
-def _created_message_response(request, msg, template_name, receiver):
+def _created_message_response(request, msg, receiver):
     """Ответ после уже закоммиченного сообщения.
 
-    Сбой рендера не превращается в 500: клиент получил бы «ошибку» и
-    отправил то же сообщение второй раз.
+    Сбой сериализации не превращается в 500: клиент получил бы «ошибку» и
+    отправил то же сообщение второй раз. Идентификатор и курсор отдаём
+    всегда, а само сообщение догонит polling.
     """
-    html = ''
-    if template_name:
-        try:
-            from django.template.loader import render_to_string
-            html = render_to_string(template_name, {
-                'messages': [msg],
-                'request': request,
-                'user': request.user,
-            })
-        except Exception:
-            logger.exception('Failed to render message %s', msg.id)
+    payload = None
+    try:
+        payload = serialize_message(msg, request.user)
+    except Exception:
+        logger.exception('Failed to serialize message %s', msg.id)
     return JsonResponse({
         'status': 'ok',
-        'html': html,
+        'message': payload,
         'message_id': str(msg.id),
         'cursor': _format_poll_cursor(msg),
         'preview': msg.preview_text,
@@ -198,13 +194,7 @@ def send_message(request):
 
     replayed = _replay_client_message(request.user, client_key)
     if replayed is not None:
-        template_name = (
-            'parts/group_message_list.html' if replayed.group_id
-            else 'parts/message_list.html'
-        )
-        return _created_message_response(
-            request, replayed, template_name, replayed.receiver,
-        )
+        return _created_message_response(request, replayed, replayed.receiver)
 
     if not user_id and not group_id:
         return JsonResponse({'status': 'error', 'message': 'Нет получателя'}, status=400)
@@ -259,13 +249,11 @@ def send_message(request):
 
     receiver = None
     group_obj = None
-    template_name = None
     try:
         if user_id:
             receiver = visible_direct_peer(request.user, user_id)
             if receiver is None:
                 raise Http404
-            template_name = 'parts/message_list.html'
         elif group_id:
             try:
                 group_obj = get_object_or_404(Group, id=group_id)
@@ -284,7 +272,6 @@ def send_message(request):
                     {'status': 'error', 'message': 'Вы заблокированы в этой группе'},
                     status=403,
                 )
-            template_name = 'parts/group_message_list.html'
         else:
             return JsonResponse({'status': 'error', 'message': 'Нет получателя'}, status=400)
 
@@ -349,16 +336,14 @@ def send_message(request):
             transaction.on_commit(
                 lambda message=msg: broadcast_message_created(message))
 
-        return _created_message_response(request, msg, template_name, receiver)
+        return _created_message_response(request, msg, receiver)
 
     except Http404:
         raise
     except IntegrityError:
         replayed = _replay_client_message(request.user, client_key)
         if replayed is not None:
-            return _created_message_response(
-                request, replayed, template_name, replayed.receiver,
-            )
+            return _created_message_response(request, replayed, replayed.receiver)
         logger.exception('Failed to create message')
         return JsonResponse({'status': 'error', 'message': 'Ошибка сервера'}, status=500)
     except Exception:
@@ -787,6 +772,21 @@ def api_heartbeat(request):
     return JsonResponse({'status': 'ok'})
 
 
+def _created_channel_post_response(request, msg):
+    """Ответ после уже закоммиченного поста канала (JSON без HTML)."""
+    payload = None
+    try:
+        payload = serialize_channel_post(msg, request.user)
+    except Exception:
+        logger.exception('Failed to serialize channel post %s', msg.id)
+    return JsonResponse({
+        'status': 'ok',
+        'message': payload,
+        'message_id': str(msg.id),
+        'cursor': _format_poll_cursor(msg),
+    })
+
+
 @login_required
 @rate_limit('api_channel_post', limit=10, period=60)
 def api_channel_post(request, channel_id):
@@ -803,11 +803,7 @@ def api_channel_post(request, channel_id):
         return JsonResponse({'status': 'error', 'message': 'Неверный ключ запроса'}, status=400)
     replayed = _replay_client_message(request.user, client_key)
     if replayed is not None:
-        return JsonResponse({
-            'status': 'ok',
-            'message_id': str(replayed.id),
-            'cursor': _format_poll_cursor(replayed),
-        })
+        return _created_channel_post_response(request, replayed)
     if not content and not attachment:
         return JsonResponse({'status': 'error', 'message': 'Пустой пост'}, status=400)
     if len(content) > settings.MAX_MESSAGE_LENGTH:
@@ -858,19 +854,11 @@ def api_channel_post(request, channel_id):
             _remember_client_message(request.user, client_key, msg)
             transaction.on_commit(
                 lambda message=msg: broadcast_message_created(message))
-        return JsonResponse({
-            'status': 'ok',
-            'message_id': str(msg.id),
-            'cursor': _format_poll_cursor(msg),
-        })
+        return _created_channel_post_response(request, msg)
     except IntegrityError:
         replayed = _replay_client_message(request.user, client_key)
         if replayed is not None:
-            return JsonResponse({
-                'status': 'ok',
-                'message_id': str(replayed.id),
-                'cursor': _format_poll_cursor(replayed),
-            })
+            return _created_channel_post_response(request, replayed)
         logger.exception('Failed to create channel post')
         return JsonResponse({'status': 'error', 'message': 'Ошибка сервера'}, status=500)
     except Exception:
@@ -924,7 +912,7 @@ def api_poll(request):
             raise Http404
         messages = load_direct_after(
             user, peer, after_dt, after_id, POLL_MAX_MESSAGES)
-        template_name = 'parts/message_list.html'
+        serializer = serialize_message
         conversation_key = f'direct:{peer.id}'
         messages_qs = None
 
@@ -945,7 +933,7 @@ def api_poll(request):
         ).select_related(
             'sender', 'receiver', 'reply_to', 'reply_to__sender',
         ).order_by('created_at', 'id')
-        template_name = 'parts/group_message_list.html'
+        serializer = serialize_message
         conversation_key = f'group:{group.id}'
 
     elif channel_id:
@@ -962,7 +950,7 @@ def api_poll(request):
         ).select_related(
             'sender', 'receiver', 'reply_to', 'reply_to__sender',
         ).order_by('created_at', 'id')
-        template_name = 'parts/channel_post_list.html'
+        serializer = serialize_channel_post
         conversation_key = f'channel:{channel.id}'
 
     else:
@@ -998,17 +986,11 @@ def api_poll(request):
     newest_cursor = _format_poll_cursor(last_message) if last_message else ''
 
     # При опросе раз в секунду пустой ответ приходит гораздо чаще, чем
-    # сообщения, поэтому шаблон и лишние UPDATE-запросы выполняем только
-    # когда действительно есть что показать.
-    html = ''
+    # сообщения, поэтому сериализацию и лишние UPDATE-запросы выполняем
+    # только когда действительно есть что показать.
+    payload_messages = []
     if messages:
-        from django.template.loader import render_to_string
-        html = render_to_string(template_name, {
-            'messages': messages,
-            'posts': messages,
-            'request': request,
-            'user': request.user,
-        })
+        payload_messages = [serializer(message, user) for message in messages]
         # Пока чат открыт, его уведомления не должны копиться и показываться
         # в других вкладках. Чужой публичный канал не помечаем: человек его
         # только читает и не подписан.
@@ -1016,7 +998,7 @@ def api_poll(request):
             mark_conversation_read(user, conversation_key)
 
     return JsonResponse({
-        'html': html,
+        'messages': payload_messages,
         'preview': last_message.preview_text if last_message else '',
         'peer_id': peer.id if user_id else None,
         'count': len(messages),

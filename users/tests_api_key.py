@@ -74,7 +74,12 @@ class ApiKeyTests(TestCase):
             HTTP_AUTHORIZATION=f'Bearer {peer_token}',
         )
         self.assertEqual(heard.status_code, 200)
-        self.assertIn('привет от программы', json.loads(heard.content)['html'])
+        heard_data = json.loads(heard.content)
+        self.assertNotIn('html', heard_data)
+        self.assertIn(
+            'привет от программы',
+            [message['content'] for message in heard_data['messages']],
+        )
 
         denied = self.client.get(
             reverse('api_poll'),

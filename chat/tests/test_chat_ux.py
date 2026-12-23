@@ -138,7 +138,8 @@ class BoundedHistoryTests(TestCase):
         self.assertEqual(ajax.status_code, 200)
         data = ajax.json()
         self.assertFalse(data['has_earlier'])
-        self.assertIn('msg-000', data['html'])
+        self.assertNotIn('html', data)
+        self.assertIn('msg-000', [m['content'] for m in data['messages']])
 
     def test_private_window_keeps_the_newer_direction(self):
         from chat.utils.history import MESSAGES_PER_PAGE
@@ -181,7 +182,8 @@ class BoundedHistoryTests(TestCase):
         )
         data = ajax.json()
         self.assertFalse(data['has_earlier'])
-        self.assertIn('group-000', data['html'])
+        self.assertNotIn('html', data)
+        self.assertIn('group-000', [m['content'] for m in data['messages']])
 
 
 class MobileLayoutTests(TestCase):

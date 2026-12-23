@@ -7,6 +7,7 @@ from django.conf import settings
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 from chat.models import Channel, ChannelMember, Message
+from chat.serializers import serialize_channel_post
 from chat.utils import (
     normalize_conversation_name, normalize_description,
 )
@@ -73,14 +74,12 @@ def channel_view(request, channel_id):
         channel, request.GET.get('before', ''))
 
     if request.headers.get('X-Requested-With') == 'XMLHttpRequest' and 'before' in request.GET:
-        from django.template.loader import render_to_string
-        html = render_to_string('parts/channel_post_list.html', {
-            'posts': posts,
-            'request': request,
-        })
         from django.http import JsonResponse
         return JsonResponse({
-            'html': html,
+            'posts': [
+                serialize_channel_post(post, request.user)
+                for post in posts
+            ],
             'has_earlier': has_earlier,
             'before': earlier_before,
         })
