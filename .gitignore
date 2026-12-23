@@ -225,3 +225,6 @@ constanta-test-media-*/
 .contract-cache/
 contract-test.sqlite3
 
+# Локальный конфиг десктоп-клиента, если путь задан внутри репозитория
+.constanta-desktop.json
+

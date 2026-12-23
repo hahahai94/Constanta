@@ -16,6 +16,8 @@
 
     let since = new Date().toISOString();
     let polling = false;
+    let pendingImmediatePoll = false;
+    let lastSummary = '';
     const shownIds = new Set();
 
     function updateBadge(el, count, key) {
@@ -120,7 +122,11 @@
     }
 
     function pollNotifications() {
-        if (polling || document.hidden) return;
+        if (document.hidden) return;
+        if (polling) {
+            pendingImmediatePoll = true;
+            return;
+        }
         polling = true;
 
         const url = new URL(pollUrl, window.location.origin);
@@ -143,6 +149,17 @@
                 updateBadge(groupBadge, data.unread_groups_count, 'group');
                 updateBadge(channelBadge, data.unread_channels_count, 'channel');
 
+                const summaryKey = [
+                    data.unread_messages_count || 0,
+                    data.unread_groups_count || 0,
+                    data.unread_channels_count || 0,
+                    data.unread_notifications_count || 0,
+                ].join(':');
+                if (lastSummary && summaryKey !== lastSummary) {
+                    refreshChatList();
+                }
+                lastSummary = summaryKey;
+
                 const events = Array.isArray(data.events) ? data.events : [];
                 let hasChatChanges = false;
                 events.forEach(function (ev) {
@@ -164,7 +181,12 @@
             })
             .finally(function () {
                 polling = false;
-                schedulePoll();
+                if (pendingImmediatePoll) {
+                    pendingImmediatePoll = false;
+                    pollNotifications();
+                } else {
+                    schedulePoll();
+                }
             });
     }
 
@@ -195,6 +217,13 @@
         }, nextPollDelay());
     }
 
+    function refreshNow() {
+        failures = 0;
+        pendingImmediatePoll = false;
+        refreshChatList();
+        pollNotifications();
+    }
+
     schedulePoll();
     document.addEventListener('visibilitychange', function () {
         if (document.hidden) {
@@ -204,11 +233,14 @@
             }
             return;
         }
-        failures = 0;
-        pollNotifications();
+        refreshNow();
+    });
+    window.addEventListener('pageshow', function (event) {
+        // Возврат из bfcache восстанавливает старый DOM со старыми бейджами,
+        // хотя сервер уже пометил чат прочитанным. Обновляем сразу.
+        if (event.persisted) refreshNow();
     });
     window.addEventListener('online', function () {
-        failures = 0;
-        if (!document.hidden) pollNotifications();
+        if (!document.hidden) refreshNow();
     });
 })();

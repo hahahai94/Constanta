@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import time
 from importlib import import_module
@@ -75,6 +76,8 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         self.group_name = self.get_group_name(user)
         self.last_typing_at = 0.0
         self.last_read_mark_at = 0.0
+        self._read_mark_timer = None
+        self._read_mark_task = None
         try:
             await self.channel_layer.group_add(self.group_name, self.channel_name)
         except Exception:
@@ -86,6 +89,13 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         await self.accept()
 
     async def disconnect(self, close_code):
+        timer = getattr(self, '_read_mark_timer', None)
+        if timer is not None:
+            timer.cancel()
+            self._read_mark_timer = None
+        task = getattr(self, '_read_mark_task', None)
+        if task is not None and not task.done():
+            task.cancel()
         if self.group_name:
             try:
                 await self.channel_layer.group_discard(
@@ -234,6 +244,32 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
                 self.conversation_key,
             )
 
+    async def _mark_read_and_remember(self):
+        await database_sync_to_async(self._mark_conversation_read)()
+        self.last_read_mark_at = time.monotonic()
+
+    def _schedule_trailing_read_mark(self, delay):
+        if getattr(self, '_read_mark_timer', None) is not None:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+
+        def fire():
+            self._read_mark_timer = None
+            task = getattr(self, '_read_mark_task', None)
+            if task is not None and not task.done():
+                return
+            self._read_mark_task = loop.create_task(self._trailing_read_mark())
+
+        self._read_mark_timer = loop.call_later(max(delay, 0.0), fire)
+
+    async def _trailing_read_mark(self):
+        if await self._drop_if_revoked():
+            return
+        await self._mark_read_and_remember()
+
     async def chat_message(self, event):
         if await self._drop_if_revoked():
             return
@@ -244,9 +280,16 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             message, self.scope['user'],
         )
         now = time.monotonic()
-        if now - self.last_read_mark_at >= self.read_mark_interval:
-            await database_sync_to_async(self._mark_conversation_read)()
-            self.last_read_mark_at = now
+        elapsed = now - self.last_read_mark_at
+        if elapsed >= self.read_mark_interval:
+            await self._mark_read_and_remember()
+        else:
+            # Серия сообщений в открытом чате: первое уже прочитано, но
+            # уведомления следующих нельзя оставлять непрочитанными, иначе
+            # при работающем WebSocket HTTP-polling их не подчистит.
+            self._schedule_trailing_read_mark(
+                self.read_mark_interval - elapsed,
+            )
         await self.send_json(payload)
 
     async def chat_message_deleted(self, event):

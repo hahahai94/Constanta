@@ -52,6 +52,30 @@ def llms_txt(request):
     return HttpResponse(content, content_type='text/plain')
 
 
+@require_GET
+def service_worker(request):
+    """Отдаёт ``/sw.js`` из корня с областью действия на всё приложение."""
+    path = Path(settings.BASE_DIR) / 'static' / 'sw.js'
+    try:
+        body = path.read_bytes()
+    except OSError as exc:
+        raise Http404('sw.js не найден') from exc
+    response = HttpResponse(body, content_type='application/javascript; charset=utf-8')
+    response['Service-Worker-Allowed'] = '/'
+    response['Cache-Control'] = 'no-cache'
+    response['X-Content-Type-Options'] = 'nosniff'
+    return response
+
+
+@require_GET
+def offline_page(request):
+    """Самодостаточная офлайн-заглушка для service worker (без контекста)."""
+    content = render_to_string('offline.html')
+    response = HttpResponse(content, content_type='text/html; charset=utf-8')
+    response['Cache-Control'] = 'no-cache'
+    return response
+
+
 class StaticViewSitemap(Sitemap):
     priority = 0.5
     changefreq = 'weekly'

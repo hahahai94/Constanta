@@ -5,6 +5,7 @@ URLRouter, consumer'ы и broadcast из HTTP-вьюх. Для SQLite-тесто
 доступом к БД используется ``TransactionTestCase``.
 """
 
+import asyncio
 import uuid
 from pathlib import Path
 from unittest import mock
@@ -310,6 +311,42 @@ class DirectChatWebSocketTests(WebSocketTestMixin, TransactionTestCase):
             conversation_key=f'direct:{self.sender.id}',
         )
         self.assertTrue(notification.is_read)
+
+    def test_burst_messages_in_open_chat_stay_read(self):
+        async def scenario():
+            receiver_ws, connected, _ = await self.connect_ws(
+                f'/ws/chat/direct/{self.sender.id}/', self.receiver_client,
+            )
+            self.assertTrue(connected)
+            try:
+                with mock.patch(
+                    'chat.consumers.ChatConsumer.read_mark_interval', 0.25,
+                ):
+                    for text in ('первое', 'второе', 'третье'):
+                        response = await database_sync_to_async(
+                            self.sender_client.post,
+                        )(
+                            reverse('api_send'),
+                            {
+                                'user_id': str(self.receiver.id),
+                                'content': text,
+                            },
+                        )
+                        self.assertEqual(response.status_code, 200)
+                        event = await receiver_ws.receive_json_from(timeout=2)
+                        self.assertEqual(event['type'], 'message.created')
+                        self.assertEqual(event['message']['content'], text)
+                    await asyncio.sleep(0.4)
+                    unread = await database_sync_to_async(
+                        lambda: Notification.objects.filter(
+                            user=self.receiver, is_read=False,
+                        ).count(),
+                    )()
+                    self.assertEqual(unread, 0)
+            finally:
+                await self.disconnect_ws(receiver_ws)
+
+        async_to_sync(scenario)()
 
     def test_deleted_message_is_broadcast_to_participants(self):
         message = Message.objects.create(

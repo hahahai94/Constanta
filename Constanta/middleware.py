@@ -35,6 +35,7 @@ class CSPMiddleware(MiddlewareMixin):
         response['Content-Security-Policy'] = (
             "default-src 'self'; "
             "script-src 'self' https://cdn.jsdelivr.net; "
+            "worker-src 'self'; "
             "style-src 'self' https://cdn.jsdelivr.net https://fonts.googleapis.com 'unsafe-inline'; "
             "img-src 'self' data:; "
             "font-src 'self' https://cdn.jsdelivr.net https://fonts.gstatic.com; "

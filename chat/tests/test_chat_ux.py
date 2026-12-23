@@ -282,6 +282,66 @@ class MobileAssetsTests(TestCase):
                 self.assertTrue(path.is_file(), path)
                 self.assertEqual(path.read_bytes()[:8], b'\x89PNG\r\n\x1a\n')
 
+    def test_manifest_has_root_scope_and_id(self):
+        static_dir = Path(settings.BASE_DIR) / 'static'
+        manifest = json.loads((static_dir / 'manifest.json').read_text(encoding='utf-8'))
+        self.assertEqual(manifest.get('id'), '/')
+        self.assertEqual(manifest.get('scope'), '/')
+        self.assertEqual(manifest.get('start_url'), '/')
+        self.assertEqual(manifest.get('display'), 'standalone')
+        self.assertTrue(manifest['start_url'].startswith(manifest['scope']))
+
+    def test_service_worker_served_from_root_with_scope_header(self):
+        response = self.client.get('/sw.js')
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response['Content-Type'].startswith('application/javascript'))
+        self.assertEqual(response['Service-Worker-Allowed'], '/')
+        self.assertEqual(response['Cache-Control'], 'no-cache')
+        self.assertEqual(response['X-Content-Type-Options'], 'nosniff')
+        source = (Path(settings.BASE_DIR) / 'static' / 'sw.js').read_text(encoding='utf-8')
+        self.assertEqual(response.content.decode('utf-8'), source)
+        for marker in (
+            "'/api/'", "'/openapi/'", "'/ws/'", "'/media/'",
+            "OFFLINE_URL = '/offline/'",
+            "request.mode === 'navigate'",
+            'caches.open', 'caches.delete', 'event.respondWith',
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, source)
+        self.assertEqual(self.client.post('/sw.js').status_code, 405)
+
+    def test_service_worker_registered_with_root_scope(self):
+        app_js = (
+            Path(settings.BASE_DIR) / 'static' / 'js' / 'app.js'
+        ).read_text(encoding='utf-8')
+        self.assertIn("navigator.serviceWorker.register('/sw.js', { scope: '/' })", app_js)
+        self.assertIn("'serviceWorker' in navigator", app_js)
+        self.assertIn('window.isSecureContext', app_js)
+
+    def test_offline_page_is_public_and_self_contained(self):
+        response = self.client.get('/offline/')
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response['Content-Type'].startswith('text/html'))
+        self.assertEqual(response['Cache-Control'], 'no-cache')
+        self.assertContains(response, 'Нет соединения')
+        self.assertContains(response, '<a href="/">Повторить</a>')
+        self.assertNotContains(response, 'cdn.jsdelivr.net')
+        self.assertNotContains(response, '<script')
+
+    def test_base_template_has_mobile_web_app_meta(self):
+        response = self.client.get('/auth/')
+        for markup in (
+            '<meta name="apple-mobile-web-app-capable" content="yes">',
+            '<meta name="mobile-web-app-capable" content="yes">',
+            '<meta name="apple-mobile-web-app-status-bar-style" content="default">',
+            '<meta name="apple-mobile-web-app-title" content="Constanta">',
+            'rel="manifest"',
+        ):
+            with self.subTest(markup=markup):
+                self.assertContains(response, markup)
+        csp = response['Content-Security-Policy']
+        self.assertIn("worker-src 'self'", csp)
+
     def test_polling_is_adaptive_and_pauses_when_hidden(self):
         js_dir = Path(settings.BASE_DIR) / 'static' / 'js'
         messages = (js_dir / 'chat-messages.js').read_text(encoding='utf-8')
@@ -297,6 +357,9 @@ class MobileAssetsTests(TestCase):
         self.assertIn('POLL_INTERVAL_MS = 8000', notifications)
         self.assertIn('document.hidden', notifications)
         self.assertNotIn('setInterval(pollNotifications, 4000)', notifications)
+        self.assertIn("window.addEventListener('pageshow'", notifications)
+        self.assertIn('event.persisted', notifications)
+        self.assertIn('refreshChatList();', notifications)
 
 
 class ImageViewerTests(TestCase):

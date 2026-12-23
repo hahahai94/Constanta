@@ -250,4 +250,17 @@
         });
         sync();
     })();
+
+    // ===== PWA: service worker для офлайн-оболочки и кэша статики =====
+    // Только secure context (https или localhost): по обычному HTTP в
+    // локальной сети браузер регистрацию service worker отклонит.
+    if ('serviceWorker' in navigator && window.isSecureContext) {
+        window.addEventListener('load', function() {
+            navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function(error) {
+                if (window.console && window.console.warn) {
+                    window.console.warn('Service worker не зарегистрирован:', error);
+                }
+            });
+        });
+    }
 })();

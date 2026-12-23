@@ -2,8 +2,11 @@
   "name": "Constanta Messenger",
   "short_name": "Constanta",
   "description": "Современный мессенджер с групповыми чатами и задачами",
+  "id": "/",
+  "scope": "/",
   "start_url": "/",
   "display": "standalone",
+  "lang": "ru",
   "background_color": "#f8f9fa",
   "theme_color": "#667eea",
   "icons": [

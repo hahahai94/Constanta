@@ -7,7 +7,14 @@ from django.contrib.sitemaps.views import sitemap
 from django.urls import re_path
 from api import views as api_views
 from api import internal_views as internal_api_views
-from Constanta.views import media_file, robots_txt, llms_txt, StaticViewSitemap
+from Constanta.views import (
+    media_file,
+    robots_txt,
+    llms_txt,
+    offline_page,
+    service_worker,
+    StaticViewSitemap,
+)
 from django.contrib.auth.views import LoginView
 from users.ratelimit.admin_login import admin_login_rate_limit
 
@@ -18,6 +25,8 @@ sitemaps = {
 urlpatterns = [
     path('robots.txt', robots_txt, name='robots_txt'),
     path('llms.txt', llms_txt, name='llms_txt'),
+    path('sw.js', service_worker, name='service_worker'),
+    path('offline/', offline_page, name='offline_page'),
     path('sitemap.xml', sitemap, {'sitemaps': sitemaps}, name='sitemap_xml'),
     path(os.environ.get('ADMIN_URL', 'admin/'), include([
         path('login/', admin_login_rate_limit(LoginView.as_view(template_name='admin/login.html')), name='login'),

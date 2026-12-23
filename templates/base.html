@@ -7,6 +7,11 @@
     <meta name="description" content="Constanta Messenger — современный мессенджер с групповыми чатами и задачами">
     <meta name="keywords" content="мессенджер, чат, групповые чаты, Constanta">
     <meta name="theme-color" content="#f2f4fa">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="Constanta">
+    <meta name="application-name" content="Constanta">
     {% comment %}
     Токен доступен всегда, а не только на страницах с формой: иначе фоновый
     heartbeat уходил без CSRF и молча получал 403 (П-38).
@@ -166,7 +171,7 @@
     <script src="{% static 'js/chat-render.js' %}?v=20261220-1"></script>
     <script src="{% static 'js/chat-common.js' %}?v=20261220-1"></script>
     <script src="{% static 'js/chat-socket.js' %}?v=20261217-1"></script>
-    <script src="{% static 'js/notifications.js' %}?v=20261220-1"></script>
+    <script src="{% static 'js/notifications.js' %}?v=20261223-1"></script>
 
     <!-- Скрипты страницы -->
     {% block scripts %}{% endblock %}
