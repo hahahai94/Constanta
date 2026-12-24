@@ -17,4 +17,6 @@ if [ -z "${TUNNEL_TOKEN:-}" ]; then
   exit 1
 fi
 
-exec cloudflared tunnel --no-autoupdate run
+# Мобильный proot часто теряет QUIC-сессии, поэтому туннель идёт по HTTP/2.
+export TUNNEL_TRANSPORT_PROTOCOL=http2
+exec cloudflared tunnel --no-autoupdate --protocol http2 run

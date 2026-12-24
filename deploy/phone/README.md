@@ -75,6 +75,9 @@ tmux attach -t constanta-tunnel
 
 Выйти из tmux без остановки: `Ctrl+B`, затем `D`.
 
+Туннель запускается по HTTP/2 (`--protocol http2`): в мобильном proot QUIC-соединение
+постоянно отваливалось с `timeout: no recent network activity`, из-за чего сайт отдавал 502/1033.
+
 Остановить:
 
 ```bash
