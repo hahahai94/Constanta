@@ -62,6 +62,10 @@ if [ ! -s "$TOKEN_FILE" ]; then
 fi
 
 if [ -s "$TOKEN_FILE" ]; then
+  if ! tmux has-session -t "$TUNNEL_SESSION" 2>/dev/null && command -v pkill >/dev/null 2>&1; then
+    pkill -f 'cloudflared tunnel' 2>/dev/null || true
+    sleep 0.2
+  fi
   start_session "$TUNNEL_SESSION" \
     "proot-distro login ubuntu --shared-home --work-dir $quoted_repo -- /bin/bash deploy/phone/phone-tunnel-ubuntu.sh"
 else
