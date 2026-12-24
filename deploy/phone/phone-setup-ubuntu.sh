@@ -13,6 +13,8 @@ cd "$REPO_DIR"
 
 DOMAIN="${1:-${CONSTANTA_DOMAIN:-constanta.dpdns.org}}"
 export PATH="$HOME/.local/bin:$PATH"
+# proot/Android не всегда разрешает hardlink между cache и .venv.
+export UV_LINK_MODE=copy
 
 printf '==> Ставлю системные зависимости Ubuntu\n'
 export DEBIAN_FRONTEND=noninteractive
