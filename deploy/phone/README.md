@@ -77,6 +77,9 @@ tmux attach -t constanta-tunnel
 
 Туннель запускается по HTTP/2 (`--protocol http2`): в мобильном proot QUIC-соединение
 постоянно отваливалось с `timeout: no recent network activity`, из-за чего сайт отдавал 502/1033.
+Перед запуском туннеля скрипт проверяет DNS для `*.argotunnel.com` и при необходимости
+переписывает `/etc/resolv.conf` в Ubuntu на `1.1.1.1`/`1.0.0.1` и DNS роутера (в proot часто
+прописан недоступный `8.8.8.8`).
 
 Остановить:
 

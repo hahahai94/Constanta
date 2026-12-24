@@ -11,6 +11,17 @@ die() {
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO_DIR"
 
+# proot rootfs может иметь 8.8.8.8, недоступный на мобильных сетях.
+rm -f /etc/resolv.conf
+{
+  printf 'nameserver 1.1.1.1\n'
+  printf 'nameserver 1.0.0.1\n'
+  gw_hex="$(awk '$2 == "00000000" { print $3; exit }' /proc/net/route 2>/dev/null || true)"
+  if [ "${#gw_hex}" -eq 8 ]; then
+    printf 'nameserver %d.%d.%d.%d\n' "0x${gw_hex:6:2}" "0x${gw_hex:4:2}" "0x${gw_hex:2:2}" "0x${gw_hex:0:2}"
+  fi
+} > /etc/resolv.conf
+
 DOMAIN="${1:-${CONSTANTA_DOMAIN:-constanta.dpdns.org}}"
 export PATH="$HOME/.local/bin:$PATH"
 # proot/Android не всегда разрешает hardlink между cache и .venv.
