@@ -142,6 +142,13 @@ class DeterministicKeyTests(unittest.TestCase):
         self.assertTrue(key.startswith('ai-reply-'))
         self.assertEqual(key, deterministic_client_key('ai-reply', 'плохой id / 123'))
 
+    def test_bad_or_long_prefix_is_sanitized(self):
+        for prefix in ('плохой', 'p' * 100):
+            with self.subTest(prefix=prefix):
+                key = deterministic_client_key(prefix, 'id-1')
+                self.assertRegex(key, r'^[A-Za-z0-9._:-]{8,64}$')
+                self.assertEqual(key, deterministic_client_key(prefix, 'id-1'))
+
 
 class AgentTests(unittest.TestCase):
     def make_agent(self, client=None, config=None, provider=None):

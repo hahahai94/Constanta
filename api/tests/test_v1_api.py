@@ -6,6 +6,7 @@ Go-реализации, не меняя проверок.
 
 import json
 import uuid
+from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -630,6 +631,22 @@ class GroupTests(ApiTestCase):
         self.assertEqual(deleted.status_code, 200)
         self.assertFalse(Group.objects.filter(pk=group_id).exists())
 
+    def test_group_update_bumps_updated_at(self):
+        group = self.make_group()
+        old = timezone.now() - timedelta(days=1)
+        Group.objects.filter(pk=group.pk).update(updated_at=old)
+        token = self.token()
+        updated = self.api('patch', f'/api/v1/groups/{group.id}/', {
+            'description': 'new description',
+        }, token=token)
+        self.assertEqual(updated.status_code, 200, updated.content)
+        group.refresh_from_db()
+        self.assertGreater(group.updated_at, old)
+        self.assertEqual(
+            updated.json()['group']['updated_at'],
+            group.updated_at.isoformat().replace('+00:00', 'Z'),
+        )
+
     def test_group_member_cannot_manage(self):
         group = self.make_group()
         GroupMember.objects.create(
@@ -718,6 +735,27 @@ class ChannelTests(ApiTestCase):
             'delete', f'/api/v1/channels/{channel_id}/', token=token)
         self.assertEqual(deleted.status_code, 200)
         self.assertFalse(Channel.objects.filter(pk=channel_id).exists())
+
+    def test_channel_update_and_invite_bump_updated_at(self):
+        channel = self.make_channel()
+        old = timezone.now() - timedelta(days=1)
+        Channel.objects.filter(pk=channel.pk).update(updated_at=old)
+        token = self.token()
+        updated = self.api('patch', f'/api/v1/channels/{channel.id}/', {
+            'description': 'new description',
+        }, token=token)
+        self.assertEqual(updated.status_code, 200, updated.content)
+        channel.refresh_from_db()
+        self.assertGreater(channel.updated_at, old)
+
+        stale = timezone.now() - timedelta(days=1)
+        Channel.objects.filter(pk=channel.pk).update(updated_at=stale)
+        regenerated = self.api(
+            'post', f'/api/v1/channels/{channel.id}/invite/regenerate/',
+            {}, token=token)
+        self.assertEqual(regenerated.status_code, 200)
+        channel.refresh_from_db()
+        self.assertGreater(channel.updated_at, stale)
 
     def test_private_channel_access(self):
         channel = self.make_channel(private=True)

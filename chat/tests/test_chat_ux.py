@@ -298,8 +298,9 @@ class MobileAssetsTests(TestCase):
         self.assertEqual(response['Service-Worker-Allowed'], '/')
         self.assertEqual(response['Cache-Control'], 'no-cache')
         self.assertEqual(response['X-Content-Type-Options'], 'nosniff')
-        source = (Path(settings.BASE_DIR) / 'static' / 'sw.js').read_text(encoding='utf-8')
-        self.assertEqual(response.content.decode('utf-8'), source)
+        raw = (Path(settings.BASE_DIR) / 'static' / 'sw.js').read_bytes()
+        self.assertEqual(response.content, raw)
+        source = raw.decode('utf-8')
         for marker in (
             "'/api/'", "'/openapi/'", "'/ws/'", "'/media/'",
             "OFFLINE_URL = '/offline/'",

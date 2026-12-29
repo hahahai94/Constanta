@@ -25,8 +25,13 @@ def _ascii_token_allowed(ch):
 def generate_client_key(prefix='client'):
     """Ключ идемпотентности 8-64 символа ``[A-Za-z0-9._:-]``."""
     safe = ''.join(ch for ch in str(prefix) if _ascii_token_allowed(ch))
-    key = f'{safe}-{secrets.token_hex(12)}'
-    return key[:64] if len(key) >= 8 else f'ck-{secrets.token_hex(8)}'
+    suffix = secrets.token_hex(12)
+    # Случайный суффикс должен сохраняться целиком: иначе длинный префикс
+    # вытесняет его при обрезке до 64 символов и ключи начинают повторяться.
+    safe = safe[:64 - 1 - len(suffix)]
+    if not safe:
+        return f'ck-{suffix}'
+    return f'{safe}-{suffix}'
 
 
 class UrllibTransport:

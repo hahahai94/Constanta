@@ -477,10 +477,13 @@ func (h *restHandler) handleUpdateGroup(w http.ResponseWriter, ctx *restContext,
 		}
 		group.UpdatedAt = formatDBTime(ctx.now.UTC())
 	} else {
-		args = append(args, group.ID)
+		now := formatDBTime(ctx.now.UTC())
+		sets = append(sets, "updated_at = ?")
+		args = append(args, now, group.ID)
 		if _, err := h.store.db.Exec(`UPDATE groups SET `+strings.Join(sets, ", ")+` WHERE id = ?`, args...); err != nil {
 			return err
 		}
+		group.UpdatedAt = now
 		if removeAvatar && oldAvatar != "" {
 			h.deleteMediaFile(oldAvatar)
 		}

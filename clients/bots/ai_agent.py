@@ -111,17 +111,24 @@ class OpenAICompatibleProvider:
         return str(content or '').strip()
 
 
-def deterministic_client_key(prefix, identifier):
-    """Стабильный ключ идемпотентности из префикса и идентификатора."""
-    raw = f'{prefix}-{identifier}'
-    safe = ''.join(
-        ch for ch in raw
+def _ascii_token(text):
+    return ''.join(
+        ch for ch in str(text)
         if ('A' <= ch <= 'Z') or ('a' <= ch <= 'z') or ('0' <= ch <= '9') or ch in '._:-'
     )
+
+
+def deterministic_client_key(prefix, identifier):
+    """Стабильный ключ идемпотентности из префикса и идентификатора."""
+    safe = _ascii_token(f'{prefix}-{identifier}')
     if 8 <= len(safe) <= 64:
         return safe
     digest = hashlib.sha256(f'{prefix}:{identifier}'.encode('utf-8')).hexdigest()[:40]
-    return f'{prefix}-{digest}'[:64]
+    safe_prefix = _ascii_token(prefix)
+    if not safe_prefix:
+        return digest
+    max_prefix = 64 - 1 - len(digest)
+    return f'{safe_prefix[:max_prefix]}-{digest}'
 
 
 @dataclass

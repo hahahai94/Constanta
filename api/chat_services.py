@@ -342,13 +342,14 @@ def update_group(user, group_id, payload):
         old_name = old.name
         old_storage = old.storage
         group.avatar = None
-        updates.append('avatar')
+        updates.extend(['avatar', 'updated_at'])
         group.save(update_fields=updates)
         try:
             old_storage.delete(old_name)
         except Exception:
             logger.exception('Failed to delete old group avatar %s', old_name)
     elif updates:
+        updates.append('updated_at')
         group.save(update_fields=updates)
     else:
         group.save(update_fields=['updated_at'])
@@ -722,13 +723,14 @@ def update_channel(user, channel_id, payload, *, request=None):
         old_name = old.name
         old_storage = old.storage
         channel.avatar = None
-        updates.append('avatar')
+        updates.extend(['avatar', 'updated_at'])
         channel.save(update_fields=updates)
         try:
             old_storage.delete(old_name)
         except Exception:
             logger.exception('Failed to delete old channel avatar %s', old_name)
     elif updates:
+        updates.append('updated_at')
         channel.save(update_fields=updates)
     else:
         channel.save(update_fields=['updated_at'])
@@ -800,7 +802,7 @@ def regenerate_channel_invite(user, channel_id, *, request=None):
         raise ApiError(
             403, 'forbidden', 'Перевыпустить приглашение может только владелец')
     channel.invite_token = uuid.uuid4()
-    channel.save(update_fields=['invite_token'])
+    channel.save(update_fields=['invite_token', 'updated_at'])
     membership = _channel_membership(channel, user)
     return _channel_payload(channel, user, membership, request=request)
 

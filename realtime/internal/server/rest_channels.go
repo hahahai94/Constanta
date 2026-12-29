@@ -404,10 +404,13 @@ func (h *restHandler) handleUpdateChannel(w http.ResponseWriter, ctx *restContex
 		}
 		channel.UpdatedAt = now
 	} else {
-		args = append(args, channel.ID)
+		now := formatDBTime(ctx.now.UTC())
+		sets = append(sets, "updated_at = ?")
+		args = append(args, now, channel.ID)
 		if _, err := h.store.db.Exec(`UPDATE channels SET `+strings.Join(sets, ", ")+` WHERE id = ?`, args...); err != nil {
 			return err
 		}
+		channel.UpdatedAt = now
 		if removeAvatar && oldAvatar != "" {
 			h.deleteMediaFile(oldAvatar)
 		}
@@ -598,10 +601,12 @@ func (h *restHandler) handleChannelInviteRegenerate(w http.ResponseWriter, ctx *
 		return restError(http.StatusForbidden, "forbidden", "Перевыпустить приглашение может только владелец", nil, nil)
 	}
 	inviteHex := strings.ReplaceAll(uuid.NewString(), "-", "")
-	if _, err := h.store.db.Exec(`UPDATE channels SET invite_token = ? WHERE id = ?`, inviteHex, channel.ID); err != nil {
+	now := formatDBTime(ctx.now.UTC())
+	if _, err := h.store.db.Exec(`UPDATE channels SET invite_token = ?, updated_at = ? WHERE id = ?`, inviteHex, now, channel.ID); err != nil {
 		return err
 	}
 	channel.InviteToken = inviteHex
+	channel.UpdatedAt = now
 	membership, err := h.channelMembership(channel.ID, ctx.userID())
 	if err != nil {
 		return err

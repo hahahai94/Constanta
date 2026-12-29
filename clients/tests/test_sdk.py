@@ -103,6 +103,14 @@ class GeneratorKeyTests(unittest.TestCase):
         self.assertRegex(key, r'^[A-Za-z0-9._:-]{8,64}$')
         self.assertFalse(key.startswith('плохой'))
 
+    def test_long_prefix_keeps_random_suffix(self):
+        prefix = 'x' * 80
+        keys = {generate_client_key(prefix) for _ in range(20)}
+        self.assertEqual(len(keys), 20)
+        for key in keys:
+            self.assertRegex(key, r'^[A-Za-z0-9._:-]{8,64}$')
+            self.assertEqual(len(key), 64)
+
 
 class ClientTests(unittest.TestCase):
     def setUp(self):
